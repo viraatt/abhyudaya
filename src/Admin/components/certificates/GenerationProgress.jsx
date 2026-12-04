@@ -1,6 +1,17 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import PropTypes from "prop-types";
 import { Link } from "react-router-dom";
+import {
+  LuCheck,
+  LuTriangleAlert,
+  LuDownload,
+  LuRefreshCw,
+  LuArrowLeft,
+  LuArrowRight,
+  LuClock,
+  LuInfo,
+  LuZap,
+} from "react-icons/lu";
 import { generateCertificatePdf, createCertificatesZip, clearImageAssetCache } from "../../../utils/pdfGenerator";
 import { resolveFieldValue } from "../../../utils/fieldMappingHelper";
 import { loadTemplateAsset } from "../../../utils/templateAssetLoader";
@@ -520,8 +531,9 @@ export default function GenerationProgress({
         {/* ── Active Progress Header ───────────────────────────────────────── */}
         {["loading_template", "generating", "uploading", "saving_records", "packaging_zip"].includes(status) && (
           <div className="gen-progress-body">
+            <span className="cw-section-kicker">Step 5 of 5 · Batch Issuance</span>
             <div className="gen-progress-icon-wrap">
-              <div className="cert-spinner" />
+              <div className="cw-spinner" />
             </div>
 
             <h3 className="gen-progress-title">{currentActionLabel}</h3>
@@ -541,32 +553,31 @@ export default function GenerationProgress({
                 className="gen-progress-bar-fill"
                 style={{
                   width: status === "generating" ? `${genPercent}%` : `${uploadPercent}%`,
-                  background: status === "uploading" ? "linear-gradient(90deg, #6366f1, #818cf8)" : undefined,
                 }}
               />
             </div>
 
             {/* Meta statistics pill */}
-            <div className="gen-progress-meta" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "8px" }}>
-              <span className="gen-progress-pct" style={{ fontWeight: 600 }}>
+            <div className="gen-progress-meta">
+              <span className="gen-progress-pct">
                 {status === "generating" ? `${genPercent}%` : `${uploadPercent}%`}
               </span>
 
-              <div style={{ display: "flex", gap: "12px", fontSize: "0.82rem", color: "#94a3b8" }}>
-                <span>⏱ Elapsed: <strong>{formatTime(elapsedSeconds)}</strong></span>
+              <div className="gen-progress-timing">
+                <span><LuClock aria-hidden="true" /> Elapsed: <strong>{formatTime(elapsedSeconds)}</strong></span>
                 {etaSeconds !== null && etaSeconds > 0 && (
-                  <span>⏳ Remaining: ~<strong>{formatTime(etaSeconds)}</strong></span>
+                  <span>Remaining: ~<strong>{formatTime(etaSeconds)}</strong></span>
                 )}
               </div>
             </div>
 
-            <div className="gen-progress-sub" style={{ marginTop: "10px", fontSize: "0.85rem", color: "#cbd5e1" }}>
+            <div className="gen-progress-sub">
               Current: <code>{currentParticipantName}</code>
             </div>
 
             {uploadFailedCount > 0 && (
-              <p style={{ color: "#f87171", fontSize: "0.82rem", marginTop: "8px" }}>
-                ⚠️ {uploadFailedCount} upload(s) encountered errors and will be cataloged.
+              <p className="gen-upload-error-note">
+                <LuTriangleAlert aria-hidden="true" /> {uploadFailedCount} upload(s) encountered errors and will be cataloged.
               </p>
             )}
           </div>
@@ -575,14 +586,15 @@ export default function GenerationProgress({
         {/* ── Template Load Failure ─────────────────────────────────────────── */}
         {status === "template_error" && (
           <div className="gen-failed-body">
-            <div className="gen-failed-icon">⚠️</div>
-            <h3>Template Load Failed</h3>
-            <p style={{ color: "#f87171", marginBottom: "1rem" }}>
+            <div className="gen-failed-icon"><LuTriangleAlert aria-hidden="true" /></div>
+            <h3 className="gen-progress-title">Template Load Failed</h3>
+            <p className="gen-complete-desc" style={{ color: "#B42318" }}>
               {templateError || "Certificate template asset could not be loaded into memory."}
             </p>
             <div className="gen-complete-actions">
-              <button type="button" className="admin-btn admin-btn--outline" onClick={onBack}>
-                ← Back to Designer
+              <button type="button" className="cw-btn cw-btn--secondary" onClick={onBack}>
+                <LuArrowLeft aria-hidden="true" />
+                <span>Back to Preview</span>
               </button>
             </div>
           </div>
@@ -591,28 +603,34 @@ export default function GenerationProgress({
         {/* ── Completed State ──────────────────────────────────────────────── */}
         {status === "completed" && (
           <div className="gen-complete-body">
-            <div className="gen-complete-icon">✓</div>
+            <div className="gen-complete-icon">
+              <LuCheck aria-hidden="true" />
+            </div>
 
             <h3 className="gen-complete-title">
-              ✓ {uploadedCount > 0 ? uploadedCount : generatedCount} Certificate{total !== 1 ? "s" : ""} Generated Successfully
+              {uploadedCount > 0 ? uploadedCount : generatedCount} Certificate{total !== 1 ? "s" : ""} Generated Successfully
             </h3>
 
             <p className="gen-complete-desc">
-              All certificates have been generated at full template resolution (2048×1400) with verified layout fidelity and packaged into high-speed ZIP archive.
+              All certificates have been rendered at full template resolution with QR verification and packaged into a ZIP archive.
             </p>
 
             {idSummary && idSummary.newGenerated > 0 && (
-              <div className="cert-alert cert-alert--info" style={{ margin: "12px 0", textAlign: "left", fontSize: "0.85rem" }}>
+              <div className="cw-alert cw-alert--info" style={{ textAlign: "left", width: "100%" }}>
+                <LuInfo className="cw-alert-icon" aria-hidden="true" />
                 <span>
-                  ℹ️ <strong>{idSummary.newGenerated}</strong> Certificate ID(s) were automatically regenerated to avoid duplicate collisions with existing Firestore records.
+                  <strong>{idSummary.newGenerated}</strong> Certificate ID(s) were automatically allocated to prevent duplicate collisions with existing Firestore records.
                 </span>
               </div>
             )}
 
-            {/* Performance Benchmark Pill (development diagnostics) */}
+            {/* Performance Benchmark Pill */}
             {perfSummary && (
-              <div style={{ margin: "12px 0", padding: "8px 14px", background: "rgba(99, 102, 241, 0.08)", border: "1px solid rgba(99, 102, 241, 0.2)", borderRadius: "6px", fontSize: "0.8rem", color: "#a5b4fc", display: "inline-block" }}>
-                ⚡ Total time: <strong>{(perfSummary.totalMs / 1000).toFixed(1)}s</strong> (Generation: {(perfSummary.generationMs / 1000).toFixed(1)}s · Upload: {(perfSummary.uploadMs / 1000).toFixed(1)}s · ZIP: {(perfSummary.zipMs / 1000).toFixed(1)}s)
+              <div className="gen-perf-pill">
+                <LuZap aria-hidden="true" />
+                <span>
+                  Completed in <strong>{(perfSummary.totalMs / 1000).toFixed(1)}s</strong> (Render: {(perfSummary.generationMs / 1000).toFixed(1)}s · Upload: {(perfSummary.uploadMs / 1000).toFixed(1)}s · ZIP: {(perfSummary.zipMs / 1000).toFixed(1)}s)
+                </span>
               </div>
             )}
 
@@ -622,11 +640,14 @@ export default function GenerationProgress({
                 <a
                   href={zipDownloadUrl}
                   download="certificates.zip"
-                  className="admin-btn admin-btn--primary gen-download-btn"
+                  className="cw-btn cw-btn--gold gen-download-btn"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  📥 Download All Certificates (ZIP) {zipSizeBytes > 0 && `(${formatFileSize(zipSizeBytes)})`}
+                  <LuDownload aria-hidden="true" />
+                  <span>
+                    Download All Certificates (ZIP){zipSizeBytes > 0 ? ` · ${formatFileSize(zipSizeBytes)}` : ""}
+                  </span>
                 </a>
               ) : (
                 <span className="gen-download-hint">
@@ -637,21 +658,23 @@ export default function GenerationProgress({
 
             {/* Failure Breakdown & Retry */}
             {failedList.length > 0 && (
-              <div className="cert-alert cert-alert--warning gen-failures-box" style={{ marginTop: "1rem" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                  <strong>⚠️ {failedList.length} certificate(s) encountered issues:</strong>
+              <div className="cw-alert cw-alert--warning gen-failures-box">
+                <div className="gen-failures-header">
+                  <strong>
+                    <LuTriangleAlert aria-hidden="true" /> {failedList.length} certificate(s) encountered issues
+                  </strong>
                   <button
                     type="button"
-                    className="admin-btn admin-btn--outline admin-btn--sm"
+                    className="cw-btn cw-btn--secondary cw-btn--sm"
                     onClick={handleRetryFailed}
-                    style={{ fontSize: "11px", padding: "3px 8px" }}
                   >
-                    🔄 Retry Failed Only
+                    <LuRefreshCw aria-hidden="true" />
+                    <span>Retry Failed Only</span>
                   </button>
                 </div>
-                <ul className="gen-failures-list" style={{ maxHeight: "160px", overflowY: "auto" }}>
+                <ul className="gen-failures-list">
                   {failedList.map((f, idx) => (
-                    <li key={idx} style={{ fontSize: "0.8rem" }}>
+                    <li key={idx}>
                       <strong>Row {f.row} ({f.name})</strong> — <em>{f.type}</em>: {f.reason}
                     </li>
                   ))}
@@ -663,22 +686,24 @@ export default function GenerationProgress({
             <div className="gen-complete-actions">
               <Link
                 to="/admin/certificates"
-                className="admin-btn admin-btn--primary"
+                className="cw-btn cw-btn--primary"
               >
-                View in Certificate Manager →
+                <span>View in Certificate Manager</span>
+                <LuArrowRight aria-hidden="true" />
               </Link>
 
               <button
                 type="button"
-                className="admin-btn admin-btn--outline"
+                className="cw-btn cw-btn--secondary"
                 onClick={onBack}
               >
-                ← Back to Preview
+                <LuArrowLeft aria-hidden="true" />
+                <span>Back to Preview</span>
               </button>
             </div>
 
             {jobId && (
-              <span className="gen-job-id-text" style={{ display: "block", marginTop: "12px" }}>
+              <span className="gen-job-id-text">
                 Batch Reference ID: <code>{jobId}</code>
               </span>
             )}
@@ -688,20 +713,21 @@ export default function GenerationProgress({
         {/* ── Failed State ─────────────────────────────────────────────────── */}
         {status === "failed" && (
           <div className="gen-failed-body">
-            <div className="gen-failed-icon">⚠️</div>
-            <h3>Generation Incomplete</h3>
-            <p>Could not finish certificate generation for this batch.</p>
+            <div className="gen-failed-icon"><LuTriangleAlert aria-hidden="true" /></div>
+            <h3 className="gen-progress-title">Generation Incomplete</h3>
+            <p className="gen-complete-desc">Could not finish certificate generation for this batch.</p>
 
             {failedList.length > 0 && (
-              <div className="cert-alert cert-alert--warning gen-failures-box" style={{ marginTop: "1rem", textAlign: "left" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                  <strong>Encountered failures:</strong>
+              <div className="cw-alert cw-alert--warning gen-failures-box">
+                <div className="gen-failures-header">
+                  <strong>Encountered failures</strong>
                   <button
                     type="button"
-                    className="admin-btn admin-btn--outline admin-btn--sm"
+                    className="cw-btn cw-btn--secondary cw-btn--sm"
                     onClick={handleRetryFailed}
                   >
-                    🔄 Retry Failed
+                    <LuRefreshCw aria-hidden="true" />
+                    <span>Retry Failed</span>
                   </button>
                 </div>
                 <ul className="gen-failures-list">
@@ -717,10 +743,11 @@ export default function GenerationProgress({
             <div className="gen-complete-actions">
               <button
                 type="button"
-                className="admin-btn admin-btn--outline"
+                className="cw-btn cw-btn--secondary"
                 onClick={onBack}
               >
-                ← Back to Preview
+                <LuArrowLeft aria-hidden="true" />
+                <span>Back to Preview</span>
               </button>
             </div>
           </div>

@@ -16,6 +16,16 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import PropTypes from "prop-types";
+import {
+  LuUndo2,
+  LuRedo2,
+  LuSave,
+  LuCheck,
+  LuTriangleAlert,
+  LuArrowLeft,
+  LuArrowRight,
+  LuLoaderCircle,
+} from "react-icons/lu";
 import ElementToolbar from "./designer/ElementToolbar";
 import LayersPanel from "./designer/LayersPanel";
 import PropertiesPanel from "./designer/PropertiesPanel";
@@ -291,32 +301,38 @@ export default function CertificateDesigner({
         <div className="cdes-topbar-center">
           {/* Undo / Redo */}
           <button
+            type="button"
             className="cdes-topbar-btn"
             title="Undo (Ctrl+Z)"
             disabled={!canUndo}
             onClick={undo}
           >
-            ↶ Undo
+            <LuUndo2 aria-hidden="true" />
+            <span>Undo</span>
           </button>
           <button
+            type="button"
             className="cdes-topbar-btn"
             title="Redo (Ctrl+Y)"
             disabled={!canRedo}
             onClick={redo}
           >
-            ↷ Redo
+            <LuRedo2 aria-hidden="true" />
+            <span>Redo</span>
           </button>
 
           <div className="cdes-topbar-divider" />
 
           {/* Design / Preview toggle */}
           <button
+            type="button"
             className={`cdes-mode-btn ${!isPreview ? "active" : ""}`}
             onClick={() => setIsPreview(false)}
           >
             Design
           </button>
           <button
+            type="button"
             className={`cdes-mode-btn ${isPreview ? "active" : ""}`}
             onClick={() => setIsPreview(true)}
             disabled={previewRows.length === 0}
@@ -342,17 +358,31 @@ export default function CertificateDesigner({
         </div>
 
         <div className="cdes-topbar-right">
-          {saveStatus === "saving" && <span className="cdes-save-status saving">⏳ Saving...</span>}
-          {saveStatus === "saved" && <span className="cdes-save-status saved">✓ Saved</span>}
-          {saveStatus === "error" && <span className="cdes-save-status error">⚠ Save failed</span>}
+          {saveStatus === "saving" && (
+            <span className="cdes-save-status saving">
+              <LuLoaderCircle className="cw-spin" aria-hidden="true" /> Saving...
+            </span>
+          )}
+          {saveStatus === "saved" && (
+            <span className="cdes-save-status saved">
+              <LuCheck aria-hidden="true" /> Saved
+            </span>
+          )}
+          {saveStatus === "error" && (
+            <span className="cdes-save-status error">
+              <LuTriangleAlert aria-hidden="true" /> Save failed
+            </span>
+          )}
 
           {onSaveTemplate && (
             <button
+              type="button"
               className="cdes-topbar-btn cdes-topbar-btn--save"
               onClick={onSaveTemplate}
               title="Save template to Cloud Firestore"
             >
-              💾 Save
+              <LuSave aria-hidden="true" />
+              <span>Save Layout</span>
             </button>
           )}
         </div>
@@ -413,26 +443,28 @@ export default function CertificateDesigner({
       </div>
 
       {/* ── FOOTER ──────────────────────────────────────────────────────────── */}
-      <div className="cert-step-footer">
+      <div className="cw-step-footer cdes-step-footer">
         <button
           type="button"
-          className="admin-btn admin-btn--outline"
+          className="cw-btn cw-btn--secondary"
           onClick={onBack}
         >
-          ← Back
+          <LuArrowLeft aria-hidden="true" />
+          <span>Back to Template</span>
         </button>
 
-        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+        <div className="cw-footer-actions">
           <span className="cdes-footer-hint">
             {elements.filter((el) => el.visible !== false).length} element(s) ·{" "}
             {extractVariablesFromElements(elements).length} variable(s)
           </span>
           <button
             type="button"
-            className="admin-btn admin-btn--primary"
+            className="cw-btn cw-btn--primary"
             onClick={onContinue}
           >
-            Next: Upload Data →
+            <span>Next: Recipient Data</span>
+            <LuArrowRight aria-hidden="true" />
           </button>
         </div>
       </div>

@@ -1,6 +1,16 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import PropTypes from "prop-types";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import {
+  LuArrowLeft,
+  LuCalendar,
+  LuChevronDown,
+  LuCircleAlert,
+  LuCircleCheck,
+  LuLayers,
+  LuTag,
+} from "react-icons/lu";
 import CertificateStepper from "./CertificateStepper";
 import TemplateUploader from "./TemplateUploader";
 import CertificateDesigner from "./CertificateDesigner";
@@ -22,12 +32,15 @@ import {
   getCertificateTemplatesByEventId,
 } from "../../../Firebase/certificateTemplateService";
 import { getAllEvents } from "../../../Firebase/eventService";
+import { useToast } from "../../components/Toast";
 import "./CertificateGenerator.css";
 
 export default function CertificateWizard({ onExit }) {
   const [searchParams] = useSearchParams();
   const templateIdParam = searchParams.get("templateId");
   const stepParam = searchParams.get("step");
+  const toast = useToast();
+  const prefersReducedMotion = useReducedMotion();
 
   const [currentStep, setCurrentStep] = useState(1);
   const [maxUnlockedStep, setMaxUnlockedStep] = useState(1);
@@ -35,6 +48,7 @@ export default function CertificateWizard({ onExit }) {
   // Separate Event and Batch state
   const [selectedEventId, setSelectedEventId] = useState("");
   const [batchName, setBatchName] = useState("Abhyudaya Certificate Batch");
+  const [eventValidationError, setEventValidationError] = useState(false);
   const isBatchNameCustomRef = useRef(false);
 
   // Events list & loading states
@@ -49,7 +63,7 @@ export default function CertificateWizard({ onExit }) {
   // Step 1: Template background
   const [template, setTemplate] = useState(null);
 
-  // Step 2: Elements (new v2 schema)
+  // Step 2: Elements (v2 schema)
   const [elements, setElements] = useState([]);
 
   // Step 3: Participant data & mapping
@@ -70,6 +84,7 @@ export default function CertificateWizard({ onExit }) {
 
   const activeRequestIdRef = useRef(0);
   const abortControllerRef = useRef(null);
+  const eventSelectRef = useRef(null);
 
   // Memoized currently selected event object
   const selectedEvent = useMemo(() => {
@@ -92,11 +107,13 @@ export default function CertificateWizard({ onExit }) {
       .catch((err) => {
         console.warn("Could not load events list:", err);
         if (isMounted) {
-          setEventsError("Failed to load events list.");
+          setEventsError("Failed to load events list. Please refresh and try again.");
           setEventsLoading(false);
         }
       });
-    return () => { isMounted = false; };
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   // Fetch templates for currently selected event
@@ -116,7 +133,9 @@ export default function CertificateWizard({ onExit }) {
       .finally(() => {
         if (isMounted) setTemplatesLoading(false);
       });
-    return () => { isMounted = false; };
+    return () => {
+      isMounted = false;
+    };
   }, [selectedEventId, selectedEvent?.title]);
 
   // Preload template if templateId in URL
@@ -127,7 +146,9 @@ export default function CertificateWizard({ onExit }) {
     if (abortControllerRef.current) {
       try {
         abortControllerRef.current.abort();
-      } catch {}
+      } catch {
+        // ignore abort error
+      }
     }
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -163,7 +184,7 @@ export default function CertificateWizard({ onExit }) {
             arrayBuffer = loaded.arrayBuffer;
           } catch (loadErr) {
             if (loadErr?.name === "AbortError" || controller.signal.aborted) {
-              return; // Request intentionally superseded by another selection
+              return;
             }
             console.warn("Failed to convert remote template to blob URL:", loadErr);
           }
@@ -173,6 +194,7 @@ export default function CertificateWizard({ onExit }) {
 
         const tplObj = {
           id: tpl.id,
+          name: tpl.title || "Saved Template",
           previewUrl,
           blob,
           arrayBuffer,
@@ -185,7 +207,6 @@ export default function CertificateWizard({ onExit }) {
         setCachedTemplate(tpl.id, tplObj, [tpl.templateUrl]);
         setTemplate(tplObj);
 
-        // Normalize elements — handles both v2 (elements[]) and old (fields[])
         const normalizedElements = normalizeTemplateElements(
           tpl,
           Number(tpl.originalWidth) || 1920,
@@ -201,6 +222,7 @@ export default function CertificateWizard({ onExit }) {
 
         if (associatedEventId) {
           setSelectedEventId(associatedEventId);
+          setEventValidationError(false);
         }
 
         if (!isBatchNameCustomRef.current && tpl.title) {
@@ -229,7 +251,9 @@ export default function CertificateWizard({ onExit }) {
     return () => {
       try {
         controller.abort();
-      } catch {}
+      } catch {
+        // ignore abort error
+      }
     };
   }, [templateIdParam, stepParam, eventsList]);
 
@@ -241,6 +265,7 @@ export default function CertificateWizard({ onExit }) {
       );
       if (matchEv) {
         setSelectedEventId(matchEv.id);
+        setEventValidationError(false);
         setMetaInfo((prev) => ({
           ...prev,
           eventId: matchEv.id,
@@ -256,9 +281,11 @@ export default function CertificateWizard({ onExit }) {
     if (newEventId === selectedEventId) return;
 
     setSelectedEventId(newEventId);
+    if (newEventId) {
+      setEventValidationError(false);
+    }
     const foundEvent = eventsList.find((ev) => ev.id === newEventId);
 
-    // If user hasn't manually customized batch name, update suggested batch title
     if (!isBatchNameCustomRef.current) {
       if (foundEvent) {
         const defaultTitle = `${foundEvent.title} Certificate Batch`;
@@ -269,8 +296,6 @@ export default function CertificateWizard({ onExit }) {
       }
     }
 
-    // STATE RESET RULE:
-    // Reset event-specific data (template, elements, dataset, mapping, step)
     if (template?.previewUrl && template.previewUrl.startsWith("blob:")) {
       revokeTemplatePreview(template.previewUrl);
     }
@@ -303,7 +328,11 @@ export default function CertificateWizard({ onExit }) {
     if (!tpl) return;
     const currentReqId = ++activeRequestIdRef.current;
     if (abortControllerRef.current) {
-      try { abortControllerRef.current.abort(); } catch {}
+      try {
+        abortControllerRef.current.abort();
+      } catch {
+        // ignore abort error
+      }
     }
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -341,6 +370,7 @@ export default function CertificateWizard({ onExit }) {
 
     const tplObj = {
       id: tpl.id,
+      name: tpl.title || "Saved Template",
       previewUrl,
       blob,
       arrayBuffer,
@@ -369,6 +399,7 @@ export default function CertificateWizard({ onExit }) {
       certificateType: tpl.certificateType || prev.certificateType,
     }));
 
+    toast?.success?.(`Loaded saved template "${tpl.title || "Untitled"}"`);
     setMaxUnlockedStep((prev) => Math.max(prev, 2));
     setCurrentStep(2);
   };
@@ -382,9 +413,15 @@ export default function CertificateWizard({ onExit }) {
     };
   }, [template?.previewUrl]);
 
+  const requireEventSelected = () => {
+    setEventValidationError(true);
+    toast?.warning?.("Please select an event before proceeding.");
+    eventSelectRef.current?.focus();
+  };
+
   const unlockStep = (step) => {
     if (!selectedEventId && step > 1) {
-      alert("Please select an event before proceeding.");
+      requireEventSelected();
       return;
     }
     setMaxUnlockedStep((prev) => Math.max(prev, step));
@@ -393,22 +430,28 @@ export default function CertificateWizard({ onExit }) {
 
   // Step 1 handler
   const handleTemplateLoaded = (templateData) => {
-    if (template?.previewUrl && template.previewUrl.startsWith("blob:") && template.previewUrl !== templateData?.previewUrl) {
+    if (
+      template?.previewUrl &&
+      template.previewUrl.startsWith("blob:") &&
+      template.previewUrl !== templateData?.previewUrl
+    ) {
       revokeTemplatePreview(template.previewUrl);
     }
     setTemplate(templateData);
-    // Reset elements when a new template is loaded
-    setElements([]);
+    // Reset elements only when a truly new template file is chosen or cleared
+    if (!templateData || templateData.previewUrl !== template?.previewUrl) {
+      setElements([]);
+    }
   };
 
   // Step 3: When CSV/Excel data is parsed
   const handleDataParsed = (parsedData) => {
     setDataset(parsedData);
-    // Auto-map using elements (v2) or fall back to legacy fields
     const legacyFields = elementsToLegacyFields(elements);
-    const initialMapping = legacyFields.length > 0
-      ? autoMapFields(legacyFields, parsedData.columns)
-      : autoMapElements(elements, parsedData.columns);
+    const initialMapping =
+      legacyFields.length > 0
+        ? autoMapFields(legacyFields, parsedData.columns)
+        : autoMapElements(elements, parsedData.columns);
     setMapping(initialMapping);
   };
 
@@ -421,7 +464,7 @@ export default function CertificateWizard({ onExit }) {
   const handleSaveTemplate = async () => {
     if (!template) return;
     if (!selectedEventId) {
-      alert("Please select an event before saving a template.");
+      requireEventSelected();
       return;
     }
     setSaveStatus("saving");
@@ -447,9 +490,9 @@ export default function CertificateWizard({ onExit }) {
 
       setMetaInfo((prev) => ({ ...prev, templateId: savedId }));
       setSaveStatus("saved");
+      toast?.success?.("Template layout saved to cloud.");
       setTimeout(() => setSaveStatus(""), 3500);
 
-      // Refresh event templates list
       if (selectedEventId) {
         getCertificateTemplatesByEventId(selectedEventId, selectedEvent?.title || "")
           .then((tpls) => setEventTemplates(tpls || []))
@@ -457,105 +500,176 @@ export default function CertificateWizard({ onExit }) {
       }
     } catch (err) {
       console.error("Failed to save template:", err);
-      alert("Failed to save template: " + (err.message || "Unknown error"));
+      toast?.error?.("Failed to save template: " + (err.message || "Unknown error"));
       setSaveStatus("error");
     }
   };
 
-  // Derive legacy fields for DataMapper, CertificatePreview, GenerationProgress
   const legacyFields = elementsToLegacyFields(elements);
 
+  const stepTransition = prefersReducedMotion
+    ? {}
+    : {
+        initial: { opacity: 0, y: 8 },
+        animate: { opacity: 1, y: 0 },
+        exit: { opacity: 0, y: -6 },
+        transition: { duration: 0.2, ease: [0.16, 1, 0.3, 1] },
+      };
+
   return (
-    <div className="cert-wizard-container">
-      {/* Wizard Header */}
-      <div className="cert-wizard-topbar">
-        <div className="cert-wizard-meta">
-          <button
-            type="button"
-            className="cert-btn-back-link"
-            onClick={onExit}
-            title="Return to Certificates"
-          >
-            ← Back to Certificates
-          </button>
-          <h2>Bulk Certificate Generator</h2>
-          <span className="cert-meta-tag">
-            {selectedEvent ? selectedEvent.title : "No Event Selected"}
-          </span>
-          {selectedEventId && (
-            <span
-              style={{
-                fontSize: "0.75rem",
-                color: "#94a3b8",
-                marginLeft: "4px",
-                fontFamily: "monospace",
-              }}
-              title="Firestore Event ID"
+    <div className="cw-container">
+      {/* Compact SaaS Generator Toolbar */}
+      <section className="cw-toolbar-card" aria-label="Certificate Generator Configuration">
+        <div className="cw-toolbar-top">
+          <div className="cw-toolbar-identity">
+            <button
+              type="button"
+              className="cw-back-btn"
+              onClick={onExit}
+              title="Return to Certificates"
             >
-              ({selectedEventId})
-            </span>
-          )}
-        </div>
+              <LuArrowLeft aria-hidden="true" />
+              <span>Back to Certificates</span>
+            </button>
 
-        <div className="cert-topbar-actions" style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-            <label
-              htmlFor="wizardEventSelect"
-              style={{ fontSize: "0.85rem", fontWeight: "600", color: "#475569", whiteSpace: "nowrap" }}
-            >
-              Event:
-            </label>
-            <select
-              id="wizardEventSelect"
-              className="cert-meta-input"
-              value={selectedEventId}
-              onChange={(e) => handleEventChange(e.target.value)}
-              title="Associated Event"
-              style={{ minWidth: "190px", maxWidth: "240px" }}
-              disabled={eventsLoading}
-            >
-              <option value="">{eventsLoading ? "Loading events..." : "Select Event..."}</option>
-              {eventsList.map((ev) => (
-                <option key={ev.id} value={ev.id}>
-                  {ev.title} {ev.eventStartDate ? `(${ev.eventStartDate})` : ""}
-                </option>
-              ))}
-            </select>
+            <div className="cw-toolbar-heading-group">
+              <div className="cw-toolbar-title-row">
+                <h2 className="cw-toolbar-title">Bulk Certificate Generator</h2>
+
+                {selectedEvent ? (
+                  <span className="cw-status-badge cw-status-badge--active">
+                    <LuCircleCheck className="cw-status-badge-icon" aria-hidden="true" />
+                    <span>{selectedEvent.title}</span>
+                  </span>
+                ) : (
+                  <span className="cw-status-badge cw-status-badge--pending">
+                    <span className="cw-status-dot" aria-hidden="true" />
+                    <span>No Event Selected</span>
+                  </span>
+                )}
+
+                {selectedEventId && (
+                  <span className="cw-id-chip" title="Firestore Event ID">
+                    {selectedEventId}
+                  </span>
+                )}
+              </div>
+
+              {selectedEvent && (selectedEvent.eventStartDate || selectedEvent.venue || selectedEvent.category) && (
+                <div className="cw-event-meta-line">
+                  {selectedEvent.eventStartDate && (
+                    <span className="cw-event-meta-item">
+                      <LuCalendar aria-hidden="true" />
+                      {selectedEvent.eventStartDate}
+                    </span>
+                  )}
+                  {selectedEvent.category && (
+                    <span className="cw-event-meta-item">
+                      <LuTag aria-hidden="true" />
+                      {selectedEvent.category}
+                    </span>
+                  )}
+                  {selectedEvent.venue && (
+                    <span className="cw-event-meta-item">{selectedEvent.venue}</span>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-            <label
-              htmlFor="wizardBatchNameInput"
-              style={{ fontSize: "0.85rem", fontWeight: "600", color: "#475569", whiteSpace: "nowrap" }}
-            >
-              Certificate Batch:
-            </label>
-            <input
-              id="wizardBatchNameInput"
-              type="text"
-              className="cert-meta-input"
-              value={batchName}
-              onChange={handleBatchNameChange}
-              placeholder="Certificate Batch Title..."
-              title="Certificate Batch Title"
-              style={{ minWidth: "220px" }}
-            />
+          <div className="cw-toolbar-controls">
+            {/* Event Selection Field */}
+            <div className="cw-control-field">
+              <label htmlFor="wizardEventSelect" className="cw-control-label">
+                Associated Event <span className="cw-req-star">*</span>
+              </label>
+              <div
+                className={`cw-select-wrap ${
+                  eventValidationError && !selectedEventId ? "has-error" : ""
+                } ${selectedEventId ? "is-selected" : ""}`}
+              >
+                <LuCalendar className="cw-input-leading-icon" aria-hidden="true" />
+                <select
+                  ref={eventSelectRef}
+                  id="wizardEventSelect"
+                  className="cw-select"
+                  value={selectedEventId}
+                  onChange={(e) => handleEventChange(e.target.value)}
+                  disabled={eventsLoading}
+                  aria-invalid={eventValidationError && !selectedEventId}
+                  aria-describedby={
+                    eventValidationError && !selectedEventId
+                      ? "wizardEventError"
+                      : undefined
+                  }
+                >
+                  <option value="">
+                    {eventsLoading
+                      ? "Loading events..."
+                      : eventsList.length === 0
+                      ? "No events available — create an event first"
+                      : "Choose an event..."}
+                  </option>
+                  {eventsList.map((ev) => (
+                    <option key={ev.id} value={ev.id}>
+                      {ev.title}
+                      {ev.eventStartDate ? ` · ${ev.eventStartDate}` : ""}
+                      {ev.status ? ` (${ev.status})` : ""}
+                    </option>
+                  ))}
+                </select>
+                <LuChevronDown className="cw-select-chevron" aria-hidden="true" />
+              </div>
+
+              {!eventsLoading && eventsList.length === 0 && !eventsError && (
+                <p className="cw-field-helper cw-field-helper--muted">
+                  No events found in the database yet. Create an event first to issue certificates.
+                </p>
+              )}
+
+              {eventValidationError && !selectedEventId && (
+                <p id="wizardEventError" className="cw-field-helper cw-field-helper--error" role="alert">
+                  <LuCircleAlert aria-hidden="true" />
+                  <span>Select an event to unlock field design and batch generation.</span>
+                </p>
+              )}
+            </div>
+
+            {/* Batch Name Field */}
+            <div className="cw-control-field">
+              <label htmlFor="wizardBatchNameInput" className="cw-control-label">
+                Certificate Batch Name
+              </label>
+              <div className="cw-input-wrap">
+                <LuLayers className="cw-input-leading-icon" aria-hidden="true" />
+                <input
+                  id="wizardBatchNameInput"
+                  type="text"
+                  className="cw-input"
+                  value={batchName}
+                  onChange={handleBatchNameChange}
+                  placeholder="e.g. TechBloom 2.0 Participation Batch"
+                  title="Certificate Batch Title"
+                />
+              </div>
+            </div>
           </div>
         </div>
-      </div>
 
-      {eventsError && (
-        <div className="cert-alert cert-alert--error" style={{ margin: "0.5rem 1.5rem" }}>
-          <span>⚠️ {eventsError}</span>
-        </div>
-      )}
+        {eventsError && (
+          <div className="cw-alert cw-alert--error cw-toolbar-alert" role="alert">
+            <LuCircleAlert className="cw-alert-icon" aria-hidden="true" />
+            <span>{eventsError}</span>
+          </div>
+        )}
+      </section>
 
-      {/* Stepper */}
+      {/* Horizontal 5-Step Progress Indicator */}
       <CertificateStepper
         currentStep={currentStep}
         onStepClick={(s) => {
           if (!selectedEventId && s > 1) {
-            alert("Please select an event to continue.");
+            requireEventSelected();
             return;
           }
           setCurrentStep(s);
@@ -563,100 +677,105 @@ export default function CertificateWizard({ onExit }) {
         maxUnlockedStep={maxUnlockedStep}
       />
 
-      {/* Step Content */}
-      <div className="cert-wizard-content">
-        {/* Step 1: Upload Template */}
-        {currentStep === 1 && (
-          <TemplateUploader
-            template={template}
-            onTemplateLoaded={handleTemplateLoaded}
-            onContinue={() => unlockStep(2)}
-            selectedEventId={selectedEventId}
-            selectedEvent={selectedEvent}
-            eventTemplates={eventTemplates}
-            onSelectExistingTemplate={handleSelectExistingTemplate}
-            templatesLoading={templatesLoading}
-          />
-        )}
+      {/* Active Step Workspace */}
+      <div className="cw-workspace-card">
+        <AnimatePresence mode="wait">
+          {currentStep === 1 && (
+            <motion.div key="step-1" {...stepTransition}>
+              <TemplateUploader
+                template={template}
+                onTemplateLoaded={handleTemplateLoaded}
+                onContinue={() => unlockStep(2)}
+                selectedEventId={selectedEventId}
+                selectedEvent={selectedEvent}
+                eventTemplates={eventTemplates}
+                onSelectExistingTemplate={handleSelectExistingTemplate}
+                templatesLoading={templatesLoading}
+                onRequireEvent={requireEventSelected}
+              />
+            </motion.div>
+          )}
 
-        {/* Step 2: Certificate Designer (NEW) */}
-        {currentStep === 2 && template && (
-          <CertificateDesigner
-            template={template}
-            elements={elements}
-            onElementsChange={setElements}
-            onBack={() => setCurrentStep(1)}
-            onSaveTemplate={handleSaveTemplate}
-            saveStatus={saveStatus}
-            dataset={dataset}
-            previewDataset={dataset}
-            previewMapping={mapping}
-            onContinue={() => {
-              // Refresh auto-mapping for any newly added elements
-              if (dataset?.columns) {
-                const freshMapping = autoMapElements(elements, dataset.columns);
-                setMapping((prev) => ({ ...freshMapping, ...prev }));
-              }
-              unlockStep(3);
-            }}
-          />
-        )}
+          {currentStep === 2 && template && (
+            <motion.div key="step-2" {...stepTransition}>
+              <CertificateDesigner
+                template={template}
+                elements={elements}
+                onElementsChange={setElements}
+                onBack={() => setCurrentStep(1)}
+                onSaveTemplate={handleSaveTemplate}
+                saveStatus={saveStatus}
+                dataset={dataset}
+                previewDataset={dataset}
+                previewMapping={mapping}
+                onContinue={() => {
+                  if (dataset?.columns) {
+                    const freshMapping = autoMapElements(elements, dataset.columns);
+                    setMapping((prev) => ({ ...freshMapping, ...prev }));
+                  }
+                  unlockStep(3);
+                }}
+              />
+            </motion.div>
+          )}
 
-        {/* Step 3: Upload Participant Data */}
-        {currentStep === 3 && (
-          <div className="cert-step-3-wrapper">
-            <DataUploader
-              dataset={dataset}
-              onDataParsed={handleDataParsed}
-              onClearData={handleClearData}
-            />
+          {currentStep === 3 && (
+            <motion.div key="step-3" className="cert-step-3-wrapper" {...stepTransition}>
+              <DataUploader
+                dataset={dataset}
+                onDataParsed={handleDataParsed}
+                onClearData={handleClearData}
+              />
 
-            {dataset && (
-              <DataMapper
+              {dataset && (
+                <DataMapper
+                  fields={legacyFields}
+                  dataset={dataset}
+                  mapping={mapping}
+                  onMappingChange={setMapping}
+                  onBack={() => setCurrentStep(2)}
+                  onContinue={() => unlockStep(4)}
+                  eventName={selectedEvent?.title || metaInfo.eventName}
+                  eventDate={selectedEvent?.eventStartDate || metaInfo.eventDate}
+                />
+              )}
+            </motion.div>
+          )}
+
+          {currentStep === 4 && template && dataset && (
+            <motion.div key="step-4" {...stepTransition}>
+              <CertificatePreview
+                template={template}
                 fields={legacyFields}
+                elements={elements}
                 dataset={dataset}
                 mapping={mapping}
-                onMappingChange={setMapping}
-                onBack={() => setCurrentStep(2)}
-                onContinue={() => unlockStep(4)}
+                onBack={() => setCurrentStep(3)}
+                onContinue={() => unlockStep(5)}
+                eventId={selectedEventId}
                 eventName={selectedEvent?.title || metaInfo.eventName}
                 eventDate={selectedEvent?.eventStartDate || metaInfo.eventDate}
               />
-            )}
-          </div>
-        )}
+            </motion.div>
+          )}
 
-        {/* Step 4: Live Preview */}
-        {currentStep === 4 && template && dataset && (
-          <CertificatePreview
-            template={template}
-            fields={legacyFields}
-            elements={elements}
-            dataset={dataset}
-            mapping={mapping}
-            onBack={() => setCurrentStep(3)}
-            onContinue={() => unlockStep(5)}
-            eventId={selectedEventId}
-            eventName={selectedEvent?.title || metaInfo.eventName}
-            eventDate={selectedEvent?.eventStartDate || metaInfo.eventDate}
-          />
-        )}
-
-        {/* Step 5: Generate & Download */}
-        {currentStep === 5 && template && dataset && (
-          <GenerationProgress
-            template={template}
-            fields={legacyFields}
-            elements={elements}
-            dataset={dataset}
-            mapping={mapping}
-            metaInfo={metaInfo}
-            selectedEventId={selectedEventId}
-            selectedEvent={selectedEvent}
-            batchName={batchName}
-            onBack={() => setCurrentStep(4)}
-          />
-        )}
+          {currentStep === 5 && template && dataset && (
+            <motion.div key="step-5" {...stepTransition}>
+              <GenerationProgress
+                template={template}
+                fields={legacyFields}
+                elements={elements}
+                dataset={dataset}
+                mapping={mapping}
+                metaInfo={metaInfo}
+                selectedEventId={selectedEventId}
+                selectedEvent={selectedEvent}
+                batchName={batchName}
+                onBack={() => setCurrentStep(4)}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

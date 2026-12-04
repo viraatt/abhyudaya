@@ -1,7 +1,13 @@
 import { useState, useRef, useEffect, useCallback, memo } from "react";
 import PropTypes from "prop-types";
 import QRCode from "qrcode";
-import { resolveFieldValue, resolveParagraphContent, parseTemplateText } from "../../../utils/fieldMappingHelper";
+import {
+  LuArrowLeft,
+  LuArrowRight,
+  LuCircleCheck,
+  LuSparkles,
+} from "react-icons/lu";
+import { resolveFieldValue, parseTemplateText } from "../../../utils/fieldMappingHelper";
 import { ELEMENT_TYPES } from "./designer/elementSchema";
 
 // ── In-Memory Cache for QR Previews ───────────────────────────────────────────
@@ -341,16 +347,17 @@ export default function CertificatePreview({
     <div className="cert-preview-wrapper">
       <div className="cp-header">
         <div>
-          <h3>Step 4: Live Certificate Preview & Inspection</h3>
+          <span className="cw-section-kicker">Step 4 of 5 · Live Preview</span>
+          <h3>Live Certificate Preview & Inspection</h3>
           <p>
-            Verify that your mapped participant data renders accurately with the exact
+            Verify that your mapped recipient data renders accurately with the exact
             positioning, fonts, alignments, and dimensions that will be produced in the final PDF.
           </p>
         </div>
 
         <div className="cp-controls-bar">
           <div className="cp-selector-wrap">
-            <label htmlFor="participantSelector" className="cp-selector-label">Participant:</label>
+            <label htmlFor="participantSelector" className="cp-selector-label">Recipient:</label>
             <select
               id="participantSelector"
               className="cp-participant-select"
@@ -360,7 +367,7 @@ export default function CertificatePreview({
               {rows.map((r, idx) => {
                 const name =
                   resolveFieldValue({ variable: "{{name}}" }, mapping, r, { rowIndex: idx }) ||
-                  r.Name || `Participant ${idx + 1}`;
+                  r.Name || `Recipient ${idx + 1}`;
                 const roll =
                   resolveFieldValue({ variable: "{{rollNo}}" }, mapping, r, { rowIndex: idx }) ||
                   r.RollNo || "";
@@ -374,9 +381,13 @@ export default function CertificatePreview({
           </div>
 
           <div className="cp-switcher">
-            <button type="button" className="cp-nav-btn" disabled={currentRowIndex === 0} onClick={() => setCurrentRowIndex((p) => Math.max(0, p - 1))}>← Previous</button>
+            <button type="button" className="cp-nav-btn" disabled={currentRowIndex === 0} onClick={() => setCurrentRowIndex((p) => Math.max(0, p - 1))}>
+              <LuArrowLeft aria-hidden="true" /> Prev
+            </button>
             <span className="cp-page-label">{currentRowIndex + 1} / {totalParticipants}</span>
-            <button type="button" className="cp-nav-btn" disabled={currentRowIndex === totalParticipants - 1} onClick={() => setCurrentRowIndex((p) => Math.min(totalParticipants - 1, p + 1))}>Next →</button>
+            <button type="button" className="cp-nav-btn" disabled={currentRowIndex === totalParticipants - 1} onClick={() => setCurrentRowIndex((p) => Math.min(totalParticipants - 1, p + 1))}>
+              Next <LuArrowRight aria-hidden="true" />
+            </button>
           </div>
         </div>
       </div>
@@ -457,27 +468,29 @@ export default function CertificatePreview({
         </div>
       </div>
 
-      <div className="cp-confirmation-bar">
+      <div className={`cp-confirmation-bar ${isConfirmed ? "is-confirmed" : ""}`}>
         <label className="cp-confirm-label">
           <input type="checkbox" className="cp-confirm-checkbox" checked={isConfirmed} onChange={(e) => setIsConfirmed(e.target.checked)} />
-          <span>I have inspected the certificate layout and verified that text placement and spreadsheet mappings are accurate for all {totalParticipants} participant(s).</span>
+          <span>
+            I have inspected the certificate layout and verified that text placement and spreadsheet mappings are accurate for all <strong>{totalParticipants}</strong> recipient(s).
+          </span>
         </label>
       </div>
 
-      <div className="cert-step-footer">
-        <button type="button" className="admin-btn admin-btn--outline" onClick={onBack}>← Back to Field Mapping</button>
+      <div className="cw-step-footer">
+        <button type="button" className="cw-btn cw-btn--secondary" onClick={onBack}>
+          <LuArrowLeft aria-hidden="true" />
+          <span>Back to Recipient Data</span>
+        </button>
         <button
           type="button"
-          className="admin-btn admin-btn--primary"
-          style={{
-            background: isConfirmed ? "linear-gradient(135deg, #10b981 0%, #059669 100%)" : undefined,
-            boxShadow: isConfirmed ? "0 4px 14px rgba(16, 185, 129, 0.4)" : undefined,
-            opacity: isConfirmed ? 1 : 0.65,
-          }}
+          className={`cw-btn ${isConfirmed ? "cw-btn--success" : "cw-btn--primary"}`}
           disabled={!isConfirmed || totalParticipants === 0}
           onClick={onContinue}
         >
-          Generate All Certificates ({totalParticipants}) →
+          {isConfirmed ? <LuCircleCheck aria-hidden="true" /> : <LuSparkles aria-hidden="true" />}
+          <span>Generate Certificates ({totalParticipants})</span>
+          <LuArrowRight aria-hidden="true" />
         </button>
       </div>
     </div>

@@ -1,11 +1,12 @@
 import PropTypes from "prop-types";
+import { LuCheck } from "react-icons/lu";
 
 const STEPS = [
-  { step: 1, label: "Template", icon: "1", subtitle: "Background Design" },
-  { step: 2, label: "Design Fields", icon: "2", subtitle: "Text & QR Placement" },
-  { step: 3, label: "Participant Data", icon: "3", subtitle: "Upload & Map" },
-  { step: 4, label: "Live Preview", icon: "4", subtitle: "Inspect Output" },
-  { step: 5, label: "Generate", icon: "5", subtitle: "Bulk PDFs & ZIP" },
+  { step: 1, label: "Template", subtitle: "Background Design" },
+  { step: 2, label: "Design Fields", subtitle: "Configure Text" },
+  { step: 3, label: "Recipient Data", subtitle: "Upload Recipient Data" },
+  { step: 4, label: "Live Preview", subtitle: "Preview Certificates" },
+  { step: 5, label: "Generate", subtitle: "Generate Certificates" },
 ];
 
 export default function CertificateStepper({
@@ -13,21 +14,34 @@ export default function CertificateStepper({
   onStepClick,
   maxUnlockedStep = 1,
 }) {
+  const progressRatio = ((currentStep - 1) / (STEPS.length - 1)) * 100;
+
   return (
-    <nav className="cert-stepper-container" aria-label="Certificate Generation Progress">
-      <div className="cert-stepper">
+    <nav className="cw-stepper-card" aria-label="Certificate Generation Progress">
+      <div className="cw-stepper-track-wrap" aria-hidden="true">
+        <div
+          className="cw-stepper-track-fill"
+          style={{ width: `${Math.max(0, Math.min(100, progressRatio))}%` }}
+        />
+      </div>
+
+      <ol className="cw-stepper-list">
         {STEPS.map((s, idx) => {
           const isCompleted = currentStep > s.step;
           const isActive = currentStep === s.step;
           const isClickable = s.step <= maxUnlockedStep && s.step !== currentStep;
+          const isUpcoming = !isCompleted && !isActive;
 
           return (
-            <div key={s.step} className="cert-stepper-item-wrap">
+            <li
+              key={s.step}
+              className={`cw-stepper-node ${isActive ? "is-active" : ""} ${
+                isCompleted ? "is-completed" : ""
+              } ${isUpcoming ? "is-upcoming" : ""}`}
+            >
               <button
                 type="button"
-                className={`cert-step-item ${isActive ? "active" : ""} ${
-                  isCompleted ? "completed" : ""
-                } ${isClickable ? "clickable" : ""}`}
+                className={`cw-step-btn ${isClickable ? "is-clickable" : ""}`}
                 onClick={() => isClickable && onStepClick?.(s.step)}
                 disabled={!isClickable}
                 aria-current={isActive ? "step" : undefined}
@@ -36,29 +50,35 @@ export default function CertificateStepper({
                     ? `Jump to Step ${s.step}: ${s.label}`
                     : isActive
                     ? `Current Step: ${s.label}`
-                    : `Complete prior steps to unlock ${s.label}`
+                    : `Complete previous steps to unlock ${s.label}`
                 }
               >
-                <span className="cert-step-circle">
-                  {isCompleted ? "✓" : s.icon}
+                <span className="cw-step-indicator">
+                  {isCompleted ? (
+                    <LuCheck className="cw-step-check-icon" aria-hidden="true" />
+                  ) : (
+                    <span>{s.step}</span>
+                  )}
                 </span>
-                <div className="cert-step-text">
-                  <span className="cert-step-label">{s.label}</span>
-                  <span className="cert-step-subtitle">{s.subtitle}</span>
-                </div>
+
+                <span className="cw-step-copy">
+                  <span className="cw-step-label">{s.label}</span>
+                  <span className="cw-step-subtitle">{s.subtitle}</span>
+                </span>
               </button>
 
               {idx < STEPS.length - 1 && (
                 <div
-                  className={`cert-step-line ${
-                    currentStep > s.step ? "filled" : ""
+                  className={`cw-step-connector ${
+                    currentStep > s.step ? "is-filled" : ""
                   }`}
+                  aria-hidden="true"
                 />
               )}
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ol>
     </nav>
   );
 }
@@ -68,4 +88,3 @@ CertificateStepper.propTypes = {
   onStepClick: PropTypes.func,
   maxUnlockedStep: PropTypes.number,
 };
-
