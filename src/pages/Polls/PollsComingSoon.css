@@ -1,0 +1,533 @@
+/* =========================================================
+   PollsComingSoon.css — Premium Coming Soon Stage for Polls
+   Matches Abhyudaya Club "Sunrise Ascent" design tokens
+   ========================================================= */
+
+.polls-soon {
+  position: relative;
+  min-height: calc(100dvh - 80px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(3.5rem, 7vw, 5.5rem) var(--gutter, 1.5rem) clamp(4rem, 8vw, 6rem);
+  background:
+    radial-gradient(65% 55% at 50% 18%, rgba(238, 184, 74, 0.12) 0%, transparent 62%),
+    radial-gradient(50% 50% at 18% 78%, rgba(122, 33, 40, 0.16) 0%, transparent 65%),
+    radial-gradient(48% 48% at 84% 72%, rgba(28, 37, 73, 0.65) 0%, transparent 68%),
+    linear-gradient(180deg, var(--night, #0d1224) 0%, #10162d 55%, var(--night, #0d1224) 100%);
+  color: var(--dawn, #fbf4e8);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* ── Ambient Architectural Grid ─────────────────────────── */
+.polls-soon__grid {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(251, 244, 232, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(251, 244, 232, 0.035) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 72% 65% at 50% 45%, #000 20%, transparent 80%);
+  -webkit-mask-image: radial-gradient(ellipse 72% 65% at 50% 45%, #000 20%, transparent 80%);
+}
+
+/* ── Subtle Ambient Orbs ────────────────────────────────── */
+.polls-soon__glow {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: -1;
+  filter: blur(72px);
+  will-change: transform, opacity;
+}
+
+.polls-soon__glow--sun {
+  width: clamp(240px, 34vw, 460px);
+  height: clamp(240px, 34vw, 460px);
+  top: 8%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: radial-gradient(circle, rgba(238, 184, 74, 0.18) 0%, transparent 70%);
+  animation: pollsGlowBreathe 10s ease-in-out infinite;
+}
+
+.polls-soon__glow--horizon {
+  width: clamp(200px, 28vw, 380px);
+  height: clamp(200px, 28vw, 380px);
+  bottom: 6%;
+  right: 10%;
+  background: radial-gradient(circle, rgba(165, 66, 74, 0.16) 0%, transparent 72%);
+  animation: pollsGlowDrift 14s ease-in-out infinite;
+}
+
+@keyframes pollsGlowBreathe {
+  0%, 100% {
+    opacity: 0.72;
+    transform: translateX(-50%) scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.08);
+  }
+}
+
+@keyframes pollsGlowDrift {
+  0%, 100% {
+    opacity: 0.55;
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 0.85;
+    transform: translate3d(-24px, -18px, 0);
+  }
+}
+
+/* ── Floating Ambient Particles ─────────────────────────── */
+.polls-soon__particles {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.polls-soon__particle {
+  position: absolute;
+  border-radius: 50%;
+  background: var(--sun, #eeb84a);
+  opacity: 0.35;
+  will-change: transform, opacity;
+}
+
+.polls-soon__particle--1 {
+  width: 4px;
+  height: 4px;
+  top: 22%;
+  left: 16%;
+  box-shadow: 0 0 12px rgba(238, 184, 74, 0.75);
+  animation: pollsFloatSlow 8s ease-in-out infinite;
+}
+
+.polls-soon__particle--2 {
+  width: 3px;
+  height: 3px;
+  top: 30%;
+  right: 18%;
+  background: var(--dawn, #fbf4e8);
+  box-shadow: 0 0 10px rgba(251, 244, 232, 0.6);
+  animation: pollsFloatSlow 11s ease-in-out infinite 1.5s;
+}
+
+.polls-soon__particle--3 {
+  width: 5px;
+  height: 5px;
+  bottom: 24%;
+  left: 22%;
+  opacity: 0.25;
+  box-shadow: 0 0 14px rgba(238, 184, 74, 0.65);
+  animation: pollsFloatSlow 9.5s ease-in-out infinite 0.8s;
+}
+
+.polls-soon__particle--4 {
+  width: 3px;
+  height: 3px;
+  bottom: 28%;
+  right: 22%;
+  background: var(--sun-soft, #f7d189);
+  box-shadow: 0 0 10px rgba(247, 209, 137, 0.65);
+  animation: pollsFloatSlow 12s ease-in-out infinite 2.4s;
+}
+
+@keyframes pollsFloatSlow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.28;
+  }
+  50% {
+    transform: translate3d(0, -16px, 0);
+    opacity: 0.72;
+  }
+}
+
+/* ── Main Content Stage ─────────────────────────────────── */
+.polls-soon__stage {
+  position: relative;
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+/* ── Top Community Eyebrow Pill ─────────────────────────── */
+.polls-soon__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 1.05rem;
+  border-radius: var(--radius-full, 999px);
+  background: rgba(28, 37, 73, 0.55);
+  border: 1px solid rgba(238, 184, 74, 0.28);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font-family: var(--font-utility, "Space Grotesk", sans-serif);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--sun-soft, #f7d189);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 8px 28px rgba(0, 0, 0, 0.25);
+  margin-bottom: clamp(1.5rem, 3vw, 2.2rem);
+}
+
+.polls-soon__eyebrow-mark {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sun, #eeb84a);
+  box-shadow: 0 0 10px rgba(238, 184, 74, 0.9);
+}
+
+/* ── Central Illustration Stage ─────────────────────────── */
+.polls-soon__visual {
+  position: relative;
+  width: clamp(220px, 34vw, 310px);
+  aspect-ratio: 1.25 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: clamp(1.25rem, 3vw, 2rem);
+  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.polls-soon__visual:hover {
+  transform: translateY(-4px);
+}
+
+.polls-soon__visual-aura {
+  position: absolute;
+  inset: 14%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(238, 184, 74, 0.2) 0%, rgba(28, 37, 73, 0.08) 55%, transparent 72%);
+  filter: blur(18px);
+  pointer-events: none;
+  transition: opacity 0.4s ease, transform 0.5s ease;
+}
+
+.polls-soon__visual:hover .polls-soon__visual-aura {
+  opacity: 1;
+  transform: scale(1.06);
+}
+
+.polls-soon__svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 18px 38px rgba(0, 0, 0, 0.38));
+}
+
+.polls-soon__orbit-outer {
+  transform-origin: 160px 128px;
+  animation: pollsOrbitSpin 38s linear infinite;
+}
+
+.polls-soon__orbit-inner {
+  transform-origin: 160px 128px;
+  animation: pollsOrbitSpinReverse 26s linear infinite;
+}
+
+.polls-soon__pulse-ring {
+  transform-origin: 160px 128px;
+  animation: pollsCenterPulse 3.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.polls-soon__node-float-1 {
+  animation: pollsNodeDriftA 6.5s ease-in-out infinite;
+}
+
+.polls-soon__node-float-2 {
+  animation: pollsNodeDriftB 7.2s ease-in-out infinite 0.9s;
+}
+
+.polls-soon__node-float-3 {
+  animation: pollsNodeDriftC 6.8s ease-in-out infinite 1.7s;
+}
+
+@keyframes pollsOrbitSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pollsOrbitSpinReverse {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes pollsCenterPulse {
+  0% {
+    transform: scale(0.86);
+    opacity: 0.72;
+  }
+  70% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes pollsNodeDriftA {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(-4px, -6px, 0); }
+}
+
+@keyframes pollsNodeDriftB {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(5px, -5px, 0); }
+}
+
+@keyframes pollsNodeDriftC {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, 6px, 0); }
+}
+
+/* ── Editorial Headline & Supporting Copy ───────────────── */
+.polls-soon__title {
+  font-family: var(--font-display, "Fraunces", Georgia, serif);
+  font-size: clamp(2.35rem, 5.8vw, 4.35rem);
+  font-weight: 700;
+  line-height: 1.06;
+  letter-spacing: -0.02em;
+  color: var(--dawn, #fbf4e8);
+  margin: 0 0 1.25rem;
+}
+
+.polls-soon__title-accent {
+  display: inline-block;
+  font-style: italic;
+  background: linear-gradient(135deg, var(--sun-soft, #f7d189) 0%, var(--sun, #eeb84a) 55%, #df9b26 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.polls-soon__desc {
+  font-family: var(--font-body, "Inter", sans-serif);
+  font-size: clamp(1rem, 1.8vw, 1.16rem);
+  line-height: 1.7;
+  color: rgba(242, 232, 215, 0.78);
+  max-width: 58ch;
+  margin: 0 auto clamp(2rem, 4vw, 2.75rem);
+}
+
+/* ── Status Indicator & Launch Module ───────────────────── */
+.polls-soon__status-card {
+  width: 100%;
+  max-width: 470px;
+  padding: 1.1rem 1.35rem 1.15rem;
+  border-radius: var(--radius-md, 18px);
+  background: linear-gradient(180deg, rgba(28, 37, 73, 0.56) 0%, rgba(22, 29, 58, 0.72) 100%);
+  border: 1px solid var(--line-on-dark, rgba(251, 244, 232, 0.14));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 20px 50px rgba(0, 0, 0, 0.34);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.polls-soon__status-card:hover {
+  border-color: rgba(238, 184, 74, 0.32);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 24px 56px rgba(0, 0, 0, 0.42);
+}
+
+.polls-soon__status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.polls-soon__status-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.polls-soon__pulse-dot {
+  position: relative;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--sun, #eeb84a);
+  flex-shrink: 0;
+  box-shadow: 0 0 12px rgba(238, 184, 74, 0.85);
+}
+
+.polls-soon__pulse-dot::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(238, 184, 74, 0.7);
+  animation: pollsStatusPing 2.1s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+@keyframes pollsStatusPing {
+  0% {
+    transform: scale(0.8);
+    opacity: 0.9;
+  }
+  75%, 100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+
+.polls-soon__status-label {
+  font-family: var(--font-utility, "Space Grotesk", sans-serif);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: rgba(251, 244, 232, 0.9);
+  text-align: left;
+}
+
+.polls-soon__launch-pill {
+  font-family: var(--font-utility, "Space Grotesk", sans-serif);
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--night, #0d1224);
+  background: linear-gradient(135deg, var(--sun-soft, #f7d189) 0%, var(--sun, #eeb84a) 100%);
+  padding: 0.28rem 0.75rem;
+  border-radius: var(--radius-full, 999px);
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(238, 184, 74, 0.28);
+}
+
+/* ── Sleek Indeterminate Progress Beam ──────────────────── */
+.polls-soon__progress-track {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  border-radius: var(--radius-full, 999px);
+  background: rgba(251, 244, 232, 0.08);
+  overflow: hidden;
+}
+
+.polls-soon__progress-beam {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 42%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(238, 184, 74, 0.5) 30%,
+    var(--sun-soft, #f7d189) 65%,
+    var(--sun, #eeb84a) 100%
+  );
+  box-shadow: 0 0 12px rgba(238, 184, 74, 0.65);
+  animation: pollsProgressGlide 2.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+@keyframes pollsProgressGlide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+/* ── Bottom Horizon Line (bridges seamlessly to Footer) ─── */
+.polls-soon__horizon {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 5%, rgba(238, 184, 74, 0.45) 50%, transparent 95%);
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+/* ── Responsive Tuning ──────────────────────────────────── */
+@media (max-width: 768px) {
+  .polls-soon {
+    min-height: calc(100dvh - 70px);
+    padding-top: 3rem;
+    padding-bottom: 3.75rem;
+  }
+
+  .polls-soon__visual {
+    width: 225px;
+  }
+
+  .polls-soon__status-card {
+    padding: 1rem 1.1rem;
+  }
+
+  .polls-soon__status-row {
+    justify-content: center;
+  }
+}
+
+@media (max-width: 480px) {
+  .polls-soon__eyebrow {
+    font-size: 0.66rem;
+    letter-spacing: 0.15em;
+    padding: 0.4rem 0.9rem;
+  }
+
+  .polls-soon__visual {
+    width: 196px;
+  }
+
+  .polls-soon__status-label {
+    font-size: 0.66rem;
+    letter-spacing: 0.1em;
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .polls-soon__glow--sun,
+  .polls-soon__glow--horizon,
+  .polls-soon__particle,
+  .polls-soon__orbit-outer,
+  .polls-soon__orbit-inner,
+  .polls-soon__pulse-ring,
+  .polls-soon__node-float-1,
+  .polls-soon__node-float-2,
+  .polls-soon__node-float-3,
+  .polls-soon__pulse-dot::after,
+  .polls-soon__progress-beam {
+    animation: none !important;
+  }
+
+  .polls-soon__progress-beam {
+    width: 55%;
+    transform: translateX(0);
+  }
+}
+

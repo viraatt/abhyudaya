@@ -1,6 +1,5 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import { Helmet } from "react-helmet-async";
 import {
   FiCheckCircle,
   FiClock,
@@ -9,19 +8,13 @@ import {
   FiAward,
   FiUsers,
   FiLogIn,
-  FiLogOut,
-  FiAlertCircle,
   FiExternalLink,
   FiCheck,
-  FiX,
   FiHelpCircle,
+  FiShield,
+  FiCalendar,
 } from "react-icons/fi";
-import { FcGoogle } from "react-icons/fc";
-import { signInWithPopup, GoogleAuthProvider, signOut } from "firebase/auth";
-import { auth } from "../../Firebase/firebase";
-import { useAuth } from "../../context/AuthContext";
 import {
-  subscribeAllPolls,
   getUserVote,
   submitVote,
   computePollStatus,
@@ -29,7 +22,7 @@ import {
   formatPollDateTime,
 } from "../../Firebase/pollService";
 import { useToast } from "../../Admin/components/Toast";
-import SkeletonLoader from "../../Admin/components/SkeletonLoader";
+import PollsComingSoon from "./PollsComingSoon.jsx";
 
 import "./Polls.css";
 
@@ -188,8 +181,8 @@ export function PublicPollCard({ poll, currentUser, onOpenAuthModal }) {
                   <span className="polls-live-dot" /> Live Poll
                 </>
               )}
-              {effectiveStatus === "scheduled" && "Starts Soon"}
-              {effectiveStatus === "closed" && "Closed"}
+              {effectiveStatus === "scheduled" && "Upcoming"}
+              {effectiveStatus === "closed" && "Completed"}
             </span>
 
             {poll.category && (
@@ -389,11 +382,15 @@ export function PublicPollCard({ poll, currentUser, onOpenAuthModal }) {
       {/* Footer Telemetry */}
       <div className="poll-card__footer">
         <div className="poll-footer-meta">
+          {poll.createdBy && <span className="poll-meta-badge-inline"><FiShield /> {poll.createdBy}</span>}
           <span className="poll-meta-badge-inline">
             <FiUsers /> <strong>{participants}</strong> participant{participants !== 1 ? "s" : ""}
           </span>
           <span className="poll-meta-badge-inline">
             <FiCheckCircle /> <strong>{totalVotes}</strong> total vote{totalVotes !== 1 ? "s" : ""}
+          </span>
+          <span className="poll-meta-badge-inline">
+            <FiCalendar /> Opens: {formatPollDateTime(poll.startAt)}
           </span>
           <span className="poll-meta-badge-inline">
             <FiClock /> Closes: {formatPollDateTime(poll.endAt)}
@@ -420,269 +417,5 @@ export function PublicPollCard({ poll, currentUser, onOpenAuthModal }) {
 }
 
 export default function Polls() {
-  const { currentUser } = useAuth();
-  const toast = useToast();
-
-  const [polls, setPolls] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [filterTab, setFilterTab] = useState("active");
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authSubmitting, setAuthSubmitting] = useState(false);
-
-  // Subscribe to real-time polls updates
-  useEffect(() => {
-    setLoading(true);
-    const unsubscribe = subscribeAllPolls(
-      (data) => {
-        // Filter out drafts and archives from public view
-        const publicPolls = (data || []).filter(
-          (p) => p.status !== "draft" && !p.archived && p.status !== "archived"
-        );
-        setPolls(publicPolls);
-        setLoading(false);
-      },
-      (err) => {
-        console.error("Public polls listener error:", err);
-        setLoading(false);
-      }
-    );
-    return () => unsubscribe();
-  }, []);
-
-  // Filtered polls
-  const filteredPolls = useMemo(() => {
-    return polls.filter((p) => {
-      const status = computePollStatus(p);
-      if (filterTab === "active") return status === "active";
-      if (filterTab === "scheduled") return status === "scheduled";
-      if (filterTab === "closed") return status === "closed";
-      return true; // "all"
-    });
-  }, [polls, filterTab]);
-
-  // Tab counts
-  const counts = useMemo(() => {
-    const c = { all: polls.length, active: 0, scheduled: 0, closed: 0 };
-    polls.forEach((p) => {
-      const status = computePollStatus(p);
-      if (c[status] !== undefined) c[status]++;
-    });
-    return c;
-  }, [polls]);
-
-  // Quick Google Sign In for Voters
-  const handleGoogleSignIn = async () => {
-    setAuthSubmitting(true);
-    try {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: "select_account" });
-      await signInWithPopup(auth, provider);
-      toast.success("Signed in successfully! You can now cast your vote.");
-      setAuthModalOpen(false);
-    } catch (err) {
-      if (err.code !== "auth/popup-closed-by-user") {
-        toast.error("Sign in failed: " + err.message);
-      }
-    } finally {
-      setAuthSubmitting(false);
-    }
-  };
-
-  const handleSignOut = async () => {
-    try {
-      await signOut(auth);
-      toast.info("Signed out.");
-    } catch (err) {
-      toast.error("Logout failed: " + err.message);
-    }
-  };
-
-  return (
-    <div className="polls-page">
-      <Helmet>
-        <title>Campus Polls & Live Voting | Abhyudaya Club - MPEC Kanpur</title>
-        <meta
-          name="description"
-          content="Cast your vote on upcoming workshops, technical fests, speaker topics, and club initiatives. Verified, real-time student polling by Abhyudaya Club."
-        />
-        <meta property="og:title" content="Campus Polls & Live Voting | Abhyudaya Club" />
-        <meta
-          property="og:description"
-          content="Participate in real-time student decision making and polls at Maharana Pratap Engineering College."
-        />
-      </Helmet>
-
-      {/* Hero Section */}
-      <section className="polls-hero">
-        <div className="polls-hero__container">
-          <div className="polls-hero__badge">
-            <span className="polls-live-dot" />
-            <span>Campus Voice & Live Polls</span>
-          </div>
-
-          <h1 className="polls-hero__title">
-            Your Vote Drives <span>Abhyudaya</span>
-          </h1>
-
-          <p className="polls-hero__desc">
-            Help shape upcoming technical workshops, hackathon themes, and flagship events.
-            Every vote is cryptographically verified and counted in real-time.
-          </p>
-
-          {/* User Sign In Status Badge */}
-          <div className="polls-user-strip">
-            {currentUser ? (
-              <>
-                <div className="polls-user-avatar">
-                  {currentUser.displayName ? currentUser.displayName.charAt(0).toUpperCase() : "U"}
-                </div>
-                <span>
-                  Signed in as <strong>{currentUser.displayName || currentUser.email}</strong>
-                </span>
-                <button
-                  type="button"
-                  className="polls-btn-auth"
-                  style={{ background: "#f1f5f9", color: "#475569" }}
-                  onClick={handleSignOut}
-                >
-                  <FiLogOut /> Sign Out
-                </button>
-              </>
-            ) : (
-              <>
-                <FiUsers style={{ color: "#c48b18" }} />
-                <span>Sign in with your student account to vote</span>
-                <button
-                  type="button"
-                  className="polls-btn-auth"
-                  onClick={() => setAuthModalOpen(true)}
-                >
-                  <FiLogIn /> 1-Click Sign In
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Filter Tabs Navigation */}
-      <div className="polls-nav-wrap">
-        <div className="polls-filter-tabs" role="tablist">
-          <button
-            type="button"
-            className={`polls-filter-btn ${filterTab === "active" ? "active" : ""}`}
-            onClick={() => setFilterTab("active")}
-          >
-            Live Polls <span className="polls-count-pill">{counts.active}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`polls-filter-btn ${filterTab === "all" ? "active" : ""}`}
-            onClick={() => setFilterTab("all")}
-          >
-            All Polls <span className="polls-count-pill">{counts.all}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`polls-filter-btn ${filterTab === "scheduled" ? "active" : ""}`}
-            onClick={() => setFilterTab("scheduled")}
-          >
-            Upcoming <span className="polls-count-pill">{counts.scheduled}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`polls-filter-btn ${filterTab === "closed" ? "active" : ""}`}
-            onClick={() => setFilterTab("closed")}
-          >
-            Past Results <span className="polls-count-pill">{counts.closed}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Poll Cards List */}
-      <main className="polls-container">
-        {loading ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-            <SkeletonLoader height={280} count={2} />
-          </div>
-        ) : filteredPolls.length === 0 ? (
-          <div className="poll-empty-state" style={{ maxWidth: "600px", margin: "40px auto" }}>
-            <div className="poll-empty-icon">
-              <FiCheckCircle />
-            </div>
-            <h3 className="poll-empty-title">
-              {filterTab === "active" ? "No Active Polls Right Now" : "No Polls Found"}
-            </h3>
-            <p className="poll-empty-sub">
-              {filterTab === "active"
-                ? "There are currently no active live polls. Check back soon or browse past poll results."
-                : "Check back later for newly announced student polls."}
-            </p>
-            {filterTab !== "all" && (
-              <button
-                type="button"
-                className="poll-btn-secondary"
-                onClick={() => setFilterTab("all")}
-              >
-                View All Polls
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="polls-grid">
-            {filteredPolls.map((poll) => (
-              <PublicPollCard
-                key={poll.id}
-                poll={poll}
-                currentUser={currentUser}
-                onOpenAuthModal={() => setAuthModalOpen(true)}
-              />
-            ))}
-          </div>
-        )}
-      </main>
-
-      {/* Voter Authentication Modal */}
-      {authModalOpen && (
-        <div className="voter-auth-modal-backdrop" onClick={() => setAuthModalOpen(false)}>
-          <div className="voter-auth-modal" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="voter-auth-close"
-              onClick={() => setAuthModalOpen(false)}
-              aria-label="Close"
-            >
-              <FiX />
-            </button>
-
-            <div className="voter-auth-icon">
-              <FiCheckCircle />
-            </div>
-
-            <h3 className="voter-auth-title">Student Verification</h3>
-            <p className="voter-auth-subtitle">
-              To guarantee that each student gets one fair vote and prevent ballot manipulation, please authenticate with your student account.
-            </p>
-
-            <button
-              type="button"
-              className="btn-google-sign-in"
-              disabled={authSubmitting}
-              onClick={handleGoogleSignIn}
-            >
-              <FcGoogle style={{ fontSize: "20px" }} />
-              <span>{authSubmitting ? "Connecting..." : "Continue with Google"}</span>
-            </button>
-
-            <div style={{ marginTop: "20px", fontSize: "12px", color: "#94a3b8" }}>
-              Your email is used solely to authenticate your ballot. We never spam.
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+  return <PollsComingSoon />;
 }

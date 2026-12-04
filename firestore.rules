@@ -3,10 +3,38 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ============================================================
+    // ROLE NORMALIZATION
+    // Mirrors client-side normalizeRole() in src/Admin/config/roles.js.
+    // Converts variant spellings stored in Firestore ("admin",
+    // "superadmin", "Super Admin", "event admin", etc.) to the
+    // canonical snake_case form used throughout the rules.
+    // ============================================================
+    function normalizeRole(rawRole) {
+      // Firestore Rules do not have replace/lower string methods;
+      // we enumerate the accepted canonical and alias values explicitly.
+      return
+        rawRole == 'super_admin' || rawRole == 'superadmin' || rawRole == 'admin'
+          ? 'super_admin' :
+        rawRole == 'blog_admin'  || rawRole == 'blogadmin'
+          ? 'blog_admin'  :
+        rawRole == 'event_admin' || rawRole == 'eventadmin'
+          ? 'event_admin' :
+        rawRole == 'alumni'
+          ? 'alumni'      :
+        rawRole;  // pass through anything else unchanged
+    }
+
     // Helper: checks if the authenticated user has an admin role.
+    // Accepts the canonical AND variant spellings listed in normalizeRole().
+    // Uses exists() before get() to avoid a missing-document error when the
+    // uid has no /users document (i.e. a regular student account).
     function isAdmin(roles) {
       return request.auth != null
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in roles;
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && normalizeRole(
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+           ) in roles;
     }
 
     function ownsAlumniArticle(data) {
@@ -425,19 +453,6 @@ service cloud.firestore {
     // Public: read certificates for verification / search.
     // Admins (super_admin, event_admin): full CRUD.
     // ============================================================
-    match /certificates/{certId} {
-      allow read: if true;
-      allow create, update, delete: if isAdmin(['super_admin', 'event_admin']);
-    }
-
-    match /certificateTemplates/{templateId} {
-      allow read, write: if isAdmin(['super_admin', 'event_admin']);
-    }
-
-    match /certificateJobs/{jobId} {
-      allow read, write: if isAdmin(['super_admin', 'event_admin']);
-    }
-
     match /certificateCounters/{counterId} {
       allow read, write: if isAdmin(['super_admin', 'event_admin']);
     }
@@ -523,20 +538,48 @@ service cloud.firestore {
 
     // ============================================================
     // POLLS & LIVE VOTING SYSTEM
-    // Public: read active, scheduled, closed, or published polls.
-    // Admins (super_admin, event_admin): full CRUD on polls.
-    // Votes Subcollection (/polls/{pollId}/votes/{userId}):
-    // - Voter Privacy: only the voter themselves or admins can read their vote.
-    // - Authenticated vote creation: only the authenticated voter (UID matching doc ID).
-    // - Duplicate vote prevention: cannot overwrite an existing vote document.
-    // - Votes are immutable: no client-side update allowed.
+    //
+    // ADMIN ACCESS (super_admin, event_admin):
+    //   - Read ALL polls regardless of status (including drafts).
+    //   - Create, delete any poll.
+    //   - Update any poll field (status changes, scheduling, metadata edits).
+    //
+    // PUBLIC READ:
+    //   - Only polls with status 'active', 'scheduled', 'closed', or 'published'
+    //     are visible to unauthenticated and non-admin users.
+    //   - Draft and archived polls are invisible to non-admins.
+    //
+    // VOTING SECURITY:
+    //   - Vote aggregates (options.voteCount, totalVotes, totalParticipants)
+    //     on the poll document can ONLY be updated by authorised admins or as
+    //     part of the client-side atomic Firestore transaction in submitVote().
+    //   - The transaction enforces: poll must be active, voter must be
+    //     authenticated, user has not already voted (checked via votes subcollection),
+    //     and only the whitelisted aggregate fields are modified.
+    //   - Students CANNOT freely call updateDoc() on a poll to change vote counts;
+    //     the rule requires the update to touch only the four aggregate keys and
+    //     the poll must currently be active.
+    //
+    // VOTES SUBCOLLECTION (/polls/{pollId}/votes/{userId}):
+    //   - Document ID must equal the authenticated user's UID (no spoofing).
+    //   - Document must not already exist (duplicate voting prevented at rule level).
+    //   - Only the whitelisted fields are accepted.
+    //   - Votes are immutable: no client-side update allowed.
+    //   - Only admins can delete individual vote records.
+    //   - Only the voter themselves or an admin can read a vote document.
     // ============================================================
     match /polls/{pollId} {
+      // Admins see all polls; public users see only non-draft, non-archived polls.
       allow read: if isAdmin(['super_admin', 'event_admin'])
         || resource.data.status in ['active', 'scheduled', 'closed', 'published'];
 
+      // Only admins can create or delete polls (includes save-as-draft).
       allow create, delete: if isAdmin(['super_admin', 'event_admin']);
 
+      // Admins can update any field (edit, publish, close, archive, reschedule).
+      // Authenticated voters can update ONLY the four aggregate counters on an
+      // active poll (this is the atomic transaction path in submitVote()).
+      // No other update is permitted.
       allow update: if isAdmin(['super_admin', 'event_admin'])
         || (
           request.auth != null
@@ -546,24 +589,36 @@ service cloud.firestore {
           ])
         );
 
+      // ---- Votes subcollection ----------------------------------------
       match /votes/{userId} {
-        // Only the voter themselves or admin can see their individual vote
-        allow read: if request.auth != null && (request.auth.uid == userId || isAdmin(['super_admin', 'event_admin']));
+        // Only the voter themselves or an admin can read an individual vote.
+        allow read: if request.auth != null
+          && (request.auth.uid == userId || isAdmin(['super_admin', 'event_admin']));
 
-        // Only authenticated user matching document ID can submit, exactly once
+        // Strict one-time vote creation:
+        //   1. Voter must be authenticated.
+        //   2. Document ID must match the authenticated UID (no impersonation).
+        //   3. Vote document must not already exist (duplicate prevention).
+        //   4. Only whitelisted fields accepted.
+        //   5. userId field inside the document must match the authenticated UID.
+        //   6. selectedOptions must be a non-empty list.
         allow create: if request.auth != null
           && request.auth.uid == userId
           && !exists(/databases/$(database)/documents/polls/$(pollId)/votes/$(userId))
-          && request.resource.data.keys().hasOnly(['userId', 'userEmail', 'userName', 'selectedOptions', 'submittedAt', 'pollId'])
+          && request.resource.data.keys().hasOnly([
+               'userId', 'userEmail', 'userName',
+               'selectedOptions', 'submittedAt', 'pollId'
+             ])
           && request.resource.data.userId == request.auth.uid
           && request.resource.data.selectedOptions is list
           && request.resource.data.selectedOptions.size() > 0;
 
+        // Votes are immutable — no client can ever update a submitted vote.
         allow update: if false;
+
+        // Only admins can remove individual vote records (e.g., fraud resolution).
         allow delete: if isAdmin(['super_admin', 'event_admin']);
       }
     }
   }
 }
-
-

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import {
   FiArrowLeft,
@@ -18,6 +18,8 @@ import {
 import { useAuth } from "../../../context/AuthContext";
 import { createPoll } from "../../../Firebase/pollService";
 import { uploadToCloudinary } from "../../../utils/cloudinary";
+import { doc, getDoc } from "firebase/firestore";
+import { db } from "../../../Firebase/firebase";
 import Sidebar from "../components/Sidebar";
 import Topbar from "../components/Topbar";
 import { useToast } from "../../components/Toast";
@@ -63,6 +65,55 @@ export default function CreatePoll() {
   const [uploadingIdx, setUploadingIdx] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+
+  // ── DIAGNOSTIC: Verify auth state and Firestore user document on mount ──────
+  useEffect(() => {
+    async function diagAuth() {
+      console.group("[CreatePoll] ── Auth & Role Diagnostic (mount) ──");
+      console.log("  currentUser from context :", currentUser);
+      console.log("  UID                      :", currentUser?.uid ?? "⚠️  null");
+      console.log("  Email                    :", currentUser?.email ?? "—");
+      console.log("  Role (context, client)   :", currentUser?.role ?? "⚠️  null — rules will deny!");
+
+      if (!currentUser?.uid) {
+        console.warn("  ⚠️  No UID — user is not authenticated. All Firestore writes will fail.");
+        console.groupEnd();
+        return;
+      }
+
+      // Directly read the /users/{uid} document to see what role is actually stored
+      try {
+        const userDocRef = doc(db, "users", currentUser.uid);
+        const userSnap = await getDoc(userDocRef);
+        if (!userSnap.exists()) {
+          console.error("  ❌ /users/" + currentUser.uid + " does NOT exist in Firestore.");
+          console.error("  → isAdmin() in rules will return false. This is almost certainly the root cause.");
+        } else {
+          const data = userSnap.data();
+          console.log("  ✅ /users/" + currentUser.uid + " exists.");
+          console.log("  Stored 'role' field (raw):", JSON.stringify(data?.role));
+          console.log("  Other fields             :", Object.keys(data).join(", "));
+          // Check for common mis-spellings
+          const raw = String(data?.role ?? "").trim();
+          const allowed = ["super_admin", "superadmin", "admin", "event_admin", "eventadmin"];
+          if (!allowed.includes(raw)) {
+            console.error("  ❌ Stored role '" + raw + "' is NOT in the allowed list:", allowed);
+            console.error("  → The Firestore rule normalizeRole() will NOT map this to a recognised admin role.");
+            console.error("  → Poll creation will be denied.");
+          } else {
+            console.log("  ✅ Stored role '" + raw + "' is accepted by normalizeRole().");
+          }
+        }
+      } catch (err) {
+        console.error("  ❌ getDoc(/users/" + currentUser.uid + ") threw:", err?.code, err?.message);
+        console.error("  → If this is permission-denied, the /users/{userId} read rule itself may be broken.");
+      }
+      console.groupEnd();
+    }
+    diagAuth();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.uid]);
+  // ── END DIAGNOSTIC ───────────────────────────────────────────────────────────
 
   // Add new option
   const handleAddOption = () => {
@@ -165,12 +216,26 @@ export default function CreatePoll() {
   const handleSave = async (targetStatus) => {
     if (!validateForm()) return;
 
+    // ── DIAGNOSTIC: Log every parameter before the Firestore write ──────────
+    console.group("[CreatePoll][handleSave] ── Pre-write diagnostic ──");
+    console.log("  Button clicked   :", targetStatus === "draft" ? "Save as Draft" : "Publish / Schedule Poll");
+    console.log("  currentUser      :", currentUser);
+    console.log("  UID              :", currentUser?.uid ?? "⚠️  null");
+    console.log("  Role (context)   :", currentUser?.role ?? "⚠️  null");
+    console.log("  Target status    :", targetStatus);
+    const startDate = new Date(startAt);
+    const isScheduled = targetStatus === "active" && startDate.getTime() > Date.now() + 60000;
+    const finalStatus = isScheduled ? "scheduled" : targetStatus;
+    console.log("  Final status     :", finalStatus);
+    console.log("  Options count    :", options.length);
+    if (!currentUser) console.warn("  ⚠️  currentUser is null — user is not signed in.");
+    if (!currentUser?.uid) console.warn("  ⚠️  uid is missing — Firestore rules will deny.");
+    if (!currentUser?.role) console.warn("  ⚠️  role is null — isAdmin() will return false.");
+    console.groupEnd();
+    // ────────────────────────────────────────────────────────────────────────
+
     setSubmitting(true);
     try {
-      const startDate = new Date(startAt);
-      const isScheduled = targetStatus === "active" && startDate.getTime() > Date.now() + 60000;
-      const finalStatus = isScheduled ? "scheduled" : targetStatus;
-
       await createPoll(
         {
           title: title.trim(),

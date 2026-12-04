@@ -72,9 +72,28 @@ export function formatPollDateTime(val) {
 
 /**
  * Creates a new poll
+ *
+ * ── DIAGNOSTIC LOGGING ─────────────────────────────────────────────────────
+ * Temporary structured logs to trace the exact Firestore operation that fails.
+ * Search browser console for "[pollService][createPoll]" to find them.
+ * Remove this block once the root cause is confirmed and fixed.
+ * ────────────────────────────────────────────────────────────────────────────
  */
 export async function createPoll(pollData, user) {
   const newDocRef = doc(pollsRef);
+
+  // ── DIAG: Log auth state before any Firestore call ──────────────────────
+  console.group("[pollService][createPoll] ── Diagnostic trace ──");
+  console.log("  Operation     :", "setDoc(polls/{newId})");
+  console.log("  Target path   :", `polls/${newDocRef.id}`);
+  console.log("  Auth UID      :", user?.uid ?? "⚠️  null (not authenticated!)");
+  console.log("  Auth email    :", user?.email ?? "—");
+  console.log("  Client role   :", user?.role ?? "⚠️  null (no role in context)");
+  console.log("  Poll status   :", pollData.status ?? "(default: active)");
+  console.log("  Option count  :", (pollData.options || []).length);
+  if (!user?.uid)  console.warn("  ⚠️  user.uid is missing — isAdmin() in rules will return false");
+  if (!user?.role) console.warn("  ⚠️  user.role is null — the /users document may be missing or role field is blank");
+  // ────────────────────────────────────────────────────────────────────────
 
   // Generate unique IDs for options if missing
   const sanitizedOptions = (pollData.options || []).map((opt, idx) => ({
@@ -85,6 +104,7 @@ export async function createPoll(pollData, user) {
   }));
 
   if (sanitizedOptions.length < 2) {
+    console.groupEnd();
     throw new Error("A poll must have at least 2 voting options.");
   }
 
@@ -112,8 +132,35 @@ export async function createPoll(pollData, user) {
     archived: false,
   };
 
-  await setDoc(newDocRef, payload);
-  return { id: newDocRef.id, ...payload };
+  // ── DIAG: Log the exact write attempt ───────────────────────────────────
+  console.log("  Payload keys  :", Object.keys(payload).join(", "));
+  console.log("  → Calling setDoc() now…");
+  // ────────────────────────────────────────────────────────────────────────
+
+  try {
+    await setDoc(newDocRef, payload);
+    // ── DIAG: Success ──────────────────────────────────────────────────────
+    console.log("  ✅ setDoc() succeeded. New poll ID:", newDocRef.id);
+    console.groupEnd();
+    // ────────────────────────────────────────────────────────────────────────
+    return { id: newDocRef.id, ...payload };
+  } catch (err) {
+    // ── DIAG: Capture the exact Firebase error ─────────────────────────────
+    console.error("  ❌ setDoc() FAILED");
+    console.error("  Error code    :", err?.code ?? "no code");
+    console.error("  Error message :", err?.message ?? "no message");
+    console.error("  Full error    :", err);
+    console.log("\n  ── Diagnosis hints ──");
+    if (err?.code === "permission-denied") {
+      console.error("  → Firestore rules denied the write to polls/" + newDocRef.id);
+      console.error("  → Check: does /users/" + (user?.uid ?? "?") + " exist in Firestore?");
+      console.error("  → Check: what value is stored in the 'role' field of that document?");
+      console.error("  → The rule requires role == 'super_admin' OR 'event_admin' (exact strings or known aliases)");
+      console.error("  → Open Firebase Console → Firestore → users → " + (user?.uid ?? "?"));
+    }
+    console.groupEnd();
+    throw err; // re-throw so the UI still shows the error
+  }
 }
 
 /**
