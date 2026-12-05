@@ -10,6 +10,7 @@ import {
 } from "firebase/firestore";
 import { db } from "../../Firebase/firebase";
 import { ROLES, normalizeRole } from "../config/roles";
+import { recordAuditLog } from "../../services/auditLogService";
 
 import Sidebar from "./components/Sidebar";
 import Topbar from "./components/Topbar";
@@ -60,6 +61,15 @@ export default function Users() {
         role: newRole,
       });
 
+      recordAuditLog({
+        action: "ROLE_CHANGE",
+        module: "users",
+        recordId: userId,
+        description: `Changed user role from ${normalized || "none"} to ${newRole}`,
+        previousValue: { role: normalized || currentRole },
+        newValue: { role: newRole },
+      }).catch(() => {});
+
       alert("User role updated successfully!");
       fetchUsers();
     } catch (error) {
@@ -72,6 +82,14 @@ export default function Users() {
     if (!window.confirm(`Delete user "${userName}"?`)) return;
     try {
       await deleteDoc(doc(db, "users", userId));
+      recordAuditLog({
+        action: "DELETE",
+        module: "users",
+        recordId: userId,
+        recordTitle: userName,
+        description: `Deleted user record "${userName}"`,
+        previousValue: { name: userName },
+      }).catch(() => {});
       alert("User removed from database.");
       fetchUsers();
     } catch (error) {
@@ -104,6 +122,19 @@ export default function Users() {
         role: formData.role,
         createdAt: serverTimestamp(),
       });
+
+      recordAuditLog({
+        action: "CREATE",
+        module: "users",
+        recordId: userDocRef.id,
+        recordTitle: formData.name,
+        description: `Created admin record for ${formData.name} (${formData.role})`,
+        newValue: {
+          name: formData.name,
+          email: formData.email.toLowerCase(),
+          role: formData.role,
+        },
+      }).catch(() => {});
 
       alert(`Admin account created for ${formData.name}!`);
       setShowModal(false);

@@ -6,6 +6,7 @@ import {
   getTabSessionId,
   sendPresenceOfflineKeepalive,
 } from "../../../services/adminCommsService";
+import { recordAuditLog } from "../../../services/auditLogService";
 import { ROLES, normalizeRole } from "../../config/roles";
 import { FiLogOut, FiFeather } from "react-icons/fi";
 import { extractAuthorName } from "../../../utils/authorHelper";
@@ -17,6 +18,14 @@ export default function Topbar({ title, subtitle }) {
 
   const logout = async () => {
     try {
+      recordAuditLog({
+        action: "LOGOUT",
+        module: "auth",
+        recordId: currentUser?.uid || null,
+        recordTitle: currentUser?.email || "Admin",
+        description: "Administrator signed out from topbar",
+        keepalive: true,
+      }).catch(() => {});
       await sendPresenceOfflineKeepalive(getTabSessionId());
       await signOut(auth);
       navigate("/admin/login", { replace: true });
@@ -39,6 +48,7 @@ export default function Topbar({ title, subtitle }) {
   const routeTitle = [
     ["/admin/dashboard", "Dashboard"],
     ["/admin/team-hub", "Admin Team"],
+    ["/admin/activity-logs", "Activity & Audit Logs"],
     ["/admin/events/add", "Add Event"],
     ["/admin/events", "Events"],
     ["/admin/certificates/create", "Create Certificates"],

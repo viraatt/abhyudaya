@@ -8,6 +8,7 @@ import {
   getTabSessionId,
   sendPresenceOfflineKeepalive,
 } from "../../../services/adminCommsService";
+import { recordAuditLog } from "../../../services/auditLogService";
 import { extractAuthorName } from "../../../utils/authorHelper";
 import { ROLES, normalizeRole } from "../../config/roles";
 import {
@@ -32,6 +33,7 @@ import {
   FiRadio,
   FiCheckSquare,
   FiMessageSquare,
+  FiActivity,
 } from "react-icons/fi";
 
 import abhyudayaLogo from "../../../assets/logo-120.png";
@@ -45,6 +47,14 @@ export default function Sidebar() {
 
   const handleLogout = async () => {
     try {
+      recordAuditLog({
+        action: "LOGOUT",
+        module: "auth",
+        recordId: currentUser?.uid || null,
+        recordTitle: currentUser?.email || "Admin",
+        description: "Administrator signed out from sidebar",
+        keepalive: true,
+      }).catch(() => {});
       await sendPresenceOfflineKeepalive(getTabSessionId());
       await signOut(auth);
       navigate("/admin/login", { replace: true });
@@ -97,6 +107,7 @@ export default function Sidebar() {
     [ROLES.SUPER_ADMIN]: [
       { name: "Dashboard", path: "/admin/dashboard", icon: <FiGrid /> },
       { name: "Admin Team", path: "/admin/team-hub", icon: <FiMessageSquare />, isComms: true },
+      { name: "Activity Logs", path: "/admin/activity-logs", icon: <FiActivity /> },
       { name: "Events", path: "/admin/events", icon: <FiCalendar /> },
       { name: "Certificates", path: "/admin/certificates", icon: <FiAward /> },
       { name: "Event Registrations", path: "/admin/registrations", icon: <FiFileText /> },
@@ -149,6 +160,7 @@ export default function Sidebar() {
 
     [ROLES.BLOG_ADMIN]: [
       { name: "Admin Team", path: "/admin/team-hub", icon: <FiMessageSquare />, isComms: true },
+      { name: "Activity Logs", path: "/admin/activity-logs", icon: <FiActivity /> },
       {
         name: "Blogs",
         path: "/admin/blogs",
@@ -174,6 +186,7 @@ export default function Sidebar() {
 
     [ROLES.EVENT_ADMIN]: [
       { name: "Admin Team", path: "/admin/team-hub", icon: <FiMessageSquare />, isComms: true },
+      { name: "Activity Logs", path: "/admin/activity-logs", icon: <FiActivity /> },
       { name: "Events", path: "/admin/events", icon: <FiCalendar /> },
       { name: "Certificates", path: "/admin/certificates", icon: <FiAward /> },
       { name: "Time Capsules", path: "/admin/time-capsules", icon: <FiArchive /> },

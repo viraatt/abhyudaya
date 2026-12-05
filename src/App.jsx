@@ -139,6 +139,10 @@ const AdminTeamHub = lazyWithRetry(
   () => import("./Admin/pages/AdminTeamHub.jsx"),
   "AdminTeamHub"
 );
+const AdminActivityLogs = lazyWithRetry(
+  () => import("./Admin/pages/AdminActivityLogs.jsx"),
+  "AdminActivityLogs"
+);
 
 
 // ─────────────────────────────────────────────────────────────
@@ -243,6 +247,16 @@ export default function App() {
               element={
                 <ProtectedRoute allowedRoles={["super_admin", "event_admin", "blog_admin"]}>
                   <AdminTeamHub />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Admin Activity & Audit Logs (Admins Only) */}
+            <Route
+              path="/admin/activity-logs"
+              element={
+                <ProtectedRoute allowedRoles={["super_admin", "event_admin", "blog_admin"]}>
+                  <AdminActivityLogs />
                 </ProtectedRoute>
               }
             />

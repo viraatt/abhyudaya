@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 
 import { auth, db } from "../../Firebase/firebase";
 import { ROLES, normalizeRole } from "../config/roles";
+import { recordAuditLog } from "../../services/auditLogService";
 
 import "./style/login.css";
 
@@ -40,6 +41,16 @@ export default function Login() {
       }
 
       const role = normalizeRole(userDoc.data()?.role);
+
+      if ([ROLES.SUPER_ADMIN, ROLES.BLOG_ADMIN, ROLES.EVENT_ADMIN].includes(role)) {
+        recordAuditLog({
+          action: "LOGIN",
+          module: "auth",
+          recordId: user.uid,
+          recordTitle: userDoc.data()?.name || user.email,
+          description: `Administrator signed in (${role})`,
+        }).catch(() => {});
+      }
 
       switch (role) {
         case ROLES.SUPER_ADMIN:

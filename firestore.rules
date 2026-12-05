@@ -651,5 +651,20 @@ service cloud.firestore {
         allow create, update, delete: if false;
       }
     }
+
+    // ============================================================
+    // ADMIN ACTIVITY & AUDIT LOGS (APPEND-ONLY)
+    // Strictly readable and creatable only by verified core admins.
+    // Updates and deletions are permanently forbidden to preserve
+    // an immutable audit trail.
+    // ============================================================
+    match /audit_logs/{logId} {
+      allow read: if isCoreAdmin();
+      allow create: if isCoreAdmin()
+        && request.resource.data.adminUid == request.auth.uid
+        && request.resource.data.action is string
+        && request.resource.data.module is string;
+      allow update, delete: if false;
+    }
   }
 }

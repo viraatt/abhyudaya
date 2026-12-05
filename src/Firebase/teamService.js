@@ -15,6 +15,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { db } from "./firebase";
+import { recordAuditLog } from "../services/auditLogService";
 import { uploadImage } from "../Admin/pages/services/imageUpload";
 import {
   CATEGORY_BY_LEVEL,
@@ -285,6 +286,14 @@ export async function addTeamMember(data, imageFile) {
     ...payload,
     createdAt: serverTimestamp(),
   });
+  recordAuditLog({
+    action: "CREATE",
+    module: "team",
+    recordId: ref.id,
+    recordTitle: payload.name,
+    description: `Added team member "${payload.name}" (${payload.role || "Member"})`,
+    newValue: { name: payload.name, role: payload.role, department: payload.department },
+  }).catch(() => {});
   return ref.id;
 }
 
@@ -307,6 +316,14 @@ export async function updateTeamMember(id, data, imageFile) {
     ...payload,
     updatedAt: serverTimestamp(),
   });
+  recordAuditLog({
+    action: "UPDATE",
+    module: "team",
+    recordId: id,
+    recordTitle: payload.name,
+    description: `Updated team member "${payload.name}"`,
+    newValue: { name: payload.name, role: payload.role, department: payload.department },
+  }).catch(() => {});
 }
 
 /**
@@ -323,6 +340,12 @@ export async function setTeamMemberActive(id, active) {
 
 export async function deleteTeamMember(id) {
   await deleteDoc(doc(db, "team", id));
+  recordAuditLog({
+    action: "DELETE",
+    module: "team",
+    recordId: id,
+    description: `Deleted team member (${id})`,
+  }).catch(() => {});
 }
 
 /**
