@@ -2,6 +2,10 @@ import { signOut } from "firebase/auth";
 import { useNavigate, useLocation } from "react-router-dom";
 import { auth } from "../../../Firebase/firebase";
 import { useAuth } from "../../../context/AuthContext";
+import {
+  getTabSessionId,
+  sendPresenceOfflineKeepalive,
+} from "../../../services/adminCommsService";
 import { ROLES, normalizeRole } from "../../config/roles";
 import { FiLogOut, FiFeather } from "react-icons/fi";
 import { extractAuthorName } from "../../../utils/authorHelper";
@@ -13,6 +17,7 @@ export default function Topbar({ title, subtitle }) {
 
   const logout = async () => {
     try {
+      await sendPresenceOfflineKeepalive(getTabSessionId());
       await signOut(auth);
       navigate("/admin/login", { replace: true });
     } catch (err) {
@@ -33,6 +38,7 @@ export default function Topbar({ title, subtitle }) {
   const isWriteArticle = location.pathname === "/admin/blogs/add";
   const routeTitle = [
     ["/admin/dashboard", "Dashboard"],
+    ["/admin/team-hub", "Admin Team"],
     ["/admin/events/add", "Add Event"],
     ["/admin/events", "Events"],
     ["/admin/certificates/create", "Create Certificates"],

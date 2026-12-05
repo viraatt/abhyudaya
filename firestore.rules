@@ -620,5 +620,36 @@ service cloud.firestore {
         allow delete: if isAdmin(['super_admin', 'event_admin']);
       }
     }
+
+    // ============================================================
+    // ADMIN-ONLY LIVE PRESENCE & PRIVATE/TEAM CHAT
+    // Strictly restricted to verified core administrators
+    // (super_admin, event_admin, blog_admin).
+    // Regular students, members, and alumni are strictly blocked.
+    // All conversation & message mutations are executed server-side
+    // via /api/admin/team-comms using Firebase Admin SDK.
+    // ============================================================
+    function isCoreAdmin() {
+      return isAdmin(['super_admin', 'event_admin', 'blog_admin']);
+    }
+
+    match /admin_presence/{adminUid} {
+      allow read: if isCoreAdmin();
+      allow create, update: if isCoreAdmin() && request.auth.uid == adminUid;
+      allow delete: if false;
+    }
+
+    match /admin_conversations/{conversationId} {
+      allow read: if isCoreAdmin()
+        && request.auth.uid in resource.data.get('participantIds', []);
+      allow create, update, delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isCoreAdmin()
+          && exists(/databases/$(database)/documents/admin_conversations/$(conversationId))
+          && request.auth.uid in get(/databases/$(database)/documents/admin_conversations/$(conversationId)).data.get('participantIds', []);
+        allow create, update, delete: if false;
+      }
+    }
   }
 }

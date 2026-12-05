@@ -30,6 +30,7 @@ export const PERMISSIONS = {
     timeCapsules: true,
     notifications: true,
     polls: true,
+    adminTeam: true,
   },
 
   [ROLES.BLOG_ADMIN]: {
@@ -46,6 +47,7 @@ export const PERMISSIONS = {
     timeCapsules: false,
     notifications: false,
     polls: false,
+    adminTeam: true,
   },
 
   [ROLES.EVENT_ADMIN]: {
@@ -61,6 +63,7 @@ export const PERMISSIONS = {
     timeCapsules: true,
     notifications: false,
     polls: true,
+    adminTeam: true,
   },
 
   [ROLES.ALUMNI]: {
@@ -77,6 +80,7 @@ export const PERMISSIONS = {
     timeCapsules: false,
     notifications: false,
     polls: false,
+    adminTeam: false,
     writeArticle: true,
     myArticles: true,
   },
@@ -114,4 +118,4 @@ export const isAlumni = (role) => normalizeRole(role) === ROLES.ALUMNI;
 export const isAdminRole = (role) => {
   const r = normalizeRole(role);
   return r === ROLES.SUPER_ADMIN || r === ROLES.BLOG_ADMIN || r === ROLES.EVENT_ADMIN;
-};
+};

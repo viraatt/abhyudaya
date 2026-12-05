@@ -24,6 +24,7 @@ import * as timeCapsuleCreate from "./time-capsule/create.js";
 import * as timeCapsuleVerify from "./time-capsule/verify.js";
 import * as notifyCron from "./time-capsule/notify-cron.js";
 import * as adminSendNotification from "./admin/send-notification.js";
+import * as adminTeamComms from "./admin/team-comms.js";
 import * as pollVote from "./polls/vote.js";
 
 /**
@@ -35,6 +36,7 @@ const ROUTES = [
   { path: "/api/admin/generate-certificates", handler: adminGenerateCertificates.default },
   { path: "/api/admin/proxy-asset", handler: adminProxyAsset.default },
   { path: "/api/admin/send-notification", handler: adminSendNotification.default },
+  { path: "/api/admin/team-comms", handler: adminTeamComms.default },
   { path: "/api/razorpay/create-order", handler: createOrder.default },
   { path: "/api/razorpay/verify-payment", handler: verifyPayment.default },
   { path: "/api/registrations/create", handler: createRegistration.default },

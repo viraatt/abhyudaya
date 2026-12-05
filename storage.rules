@@ -2,9 +2,35 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     // Helper function checking admin role in Firestore
+    function normalizeRole(rawRole) {
+      return rawRole == 'super_admin' || rawRole == 'superadmin' || rawRole == 'admin'
+          ? 'super_admin' :
+        rawRole == 'blog_admin' || rawRole == 'blogadmin'
+          ? 'blog_admin' :
+        rawRole == 'event_admin' || rawRole == 'eventadmin'
+          ? 'event_admin' :
+        rawRole;
+    }
+
     function isAdmin(roles) {
       return request.auth != null
-        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in roles;
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && normalizeRole(
+             firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role
+           ) in roles;
+    }
+
+    // Private Admin Team Chat Attachments:
+    // Strictly restricted to authorized admins who belong to the target conversation.
+    match /admin_chat_attachments/{conversationId}/{allPaths=**} {
+      allow read: if isAdmin(['super_admin', 'event_admin', 'blog_admin'])
+        && firestore.exists(/databases/(default)/documents/admin_conversations/$(conversationId))
+        && request.auth.uid in firestore.get(/databases/(default)/documents/admin_conversations/$(conversationId)).data.participantIds;
+
+      allow write: if isAdmin(['super_admin', 'event_admin', 'blog_admin'])
+        && firestore.exists(/databases/(default)/documents/admin_conversations/$(conversationId))
+        && request.auth.uid in firestore.get(/databases/(default)/documents/admin_conversations/$(conversationId)).data.participantIds
+        && request.resource.size < 10 * 1024 * 1024;
     }
 
     // Certificate templates: Read allowed for client rendering & preview.

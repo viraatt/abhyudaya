@@ -13,6 +13,7 @@ import ScrollToTop from "./components/ScrollToTop.jsx";
 import PageLoader from "./components/PageLoader.jsx";
 import ForegroundNotificationToast from "./components/ForegroundNotificationToast.jsx";
 import { ToastProvider } from "./Admin/components/Toast.jsx";
+import { AdminCommsProvider } from "./context/AdminCommsContext.jsx";
 
 
 import ProtectedRoute from "./Admin/pages/components/ProtectedRoute.jsx";
@@ -134,6 +135,10 @@ const PollAnalytics = lazyWithRetry(
   () => import("./Admin/pages/Polls/PollAnalytics.jsx"),
   "PollAnalytics"
 );
+const AdminTeamHub = lazyWithRetry(
+  () => import("./Admin/pages/AdminTeamHub.jsx"),
+  "AdminTeamHub"
+);
 
 
 // ─────────────────────────────────────────────────────────────
@@ -199,6 +204,7 @@ export default function App() {
 
   return (
     <ToastProvider>
+      <AdminCommsProvider>
       <ScrollToTop />
       <ForegroundNotificationToast />
 
@@ -227,6 +233,16 @@ export default function App() {
               element={
                 <ProtectedRoute allowedRoles={["super_admin"]}>
                   <Dashboard />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Admin Team Live Presence & Private Chat (Admins Only) */}
+            <Route
+              path="/admin/team-hub"
+              element={
+                <ProtectedRoute allowedRoles={["super_admin", "event_admin", "blog_admin"]}>
+                  <AdminTeamHub />
                 </ProtectedRoute>
               }
             />
@@ -633,6 +649,7 @@ export default function App() {
           </Routes>
         </ErrorBoundary>
       </Suspense>
+      </AdminCommsProvider>
     </ToastProvider>
   );
 }

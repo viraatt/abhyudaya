@@ -3,6 +3,11 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { signOut } from "firebase/auth";
 import { auth } from "../../../Firebase/firebase";
 import { useAuth } from "../../../context/AuthContext";
+import { useAdminComms } from "../../../hooks/useAdminComms";
+import {
+  getTabSessionId,
+  sendPresenceOfflineKeepalive,
+} from "../../../services/adminCommsService";
 import { extractAuthorName } from "../../../utils/authorHelper";
 import { ROLES, normalizeRole } from "../../config/roles";
 import {
@@ -26,6 +31,7 @@ import {
   FiX,
   FiRadio,
   FiCheckSquare,
+  FiMessageSquare,
 } from "react-icons/fi";
 
 import abhyudayaLogo from "../../../assets/logo-120.png";
@@ -34,10 +40,12 @@ export default function Sidebar() {
   const location = useLocation();
   const navigate = useNavigate();
   const { currentUser } = useAuth();
+  const { onlineCount, totalAdmins, totalUnreadCount } = useAdminComms();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleLogout = async () => {
     try {
+      await sendPresenceOfflineKeepalive(getTabSessionId());
       await signOut(auth);
       navigate("/admin/login", { replace: true });
     } catch (err) {
@@ -88,6 +96,7 @@ export default function Sidebar() {
   const menus = {
     [ROLES.SUPER_ADMIN]: [
       { name: "Dashboard", path: "/admin/dashboard", icon: <FiGrid /> },
+      { name: "Admin Team", path: "/admin/team-hub", icon: <FiMessageSquare />, isComms: true },
       { name: "Events", path: "/admin/events", icon: <FiCalendar /> },
       { name: "Certificates", path: "/admin/certificates", icon: <FiAward /> },
       { name: "Event Registrations", path: "/admin/registrations", icon: <FiFileText /> },
@@ -139,6 +148,7 @@ export default function Sidebar() {
     ],
 
     [ROLES.BLOG_ADMIN]: [
+      { name: "Admin Team", path: "/admin/team-hub", icon: <FiMessageSquare />, isComms: true },
       {
         name: "Blogs",
         path: "/admin/blogs",
@@ -163,6 +173,7 @@ export default function Sidebar() {
     ],
 
     [ROLES.EVENT_ADMIN]: [
+      { name: "Admin Team", path: "/admin/team-hub", icon: <FiMessageSquare />, isComms: true },
       { name: "Events", path: "/admin/events", icon: <FiCalendar /> },
       { name: "Certificates", path: "/admin/certificates", icon: <FiAward /> },
       { name: "Time Capsules", path: "/admin/time-capsules", icon: <FiArchive /> },
@@ -283,7 +294,27 @@ export default function Sidebar() {
               >
                 <span className="sidebar-icon-wrap">{item.icon}</span>
                 <span className="sidebar-link-text">{item.name}</span>
-                {isActive && !isAlumniWorkspace && <span className="sidebar-active-indicator" />}
+                {item.isComms && (
+                  <span className="sidebar-comms-badges">
+                    {totalAdmins > 0 && (
+                      <span
+                        className="sidebar-online-pill"
+                        title={`${onlineCount} of ${totalAdmins} admins online`}
+                      >
+                        {onlineCount}/{totalAdmins}
+                      </span>
+                    )}
+                    {totalUnreadCount > 0 && (
+                      <span
+                        className="sidebar-unread-pill"
+                        title={`${totalUnreadCount} unread admin message(s)`}
+                      >
+                        {totalUnreadCount > 99 ? "99+" : totalUnreadCount}
+                      </span>
+                    )}
+                  </span>
+                )}
+                {isActive && !isAlumniWorkspace && !item.isComms && <span className="sidebar-active-indicator" />}
               </Link>
 
               {item.subItems && (

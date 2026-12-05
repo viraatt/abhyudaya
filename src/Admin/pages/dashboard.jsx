@@ -3,11 +3,11 @@ import { collection, getCountFromServer } from "firebase/firestore";
 import { db } from "../../Firebase/firebase";
 import { useAuth } from "../../context/AuthContext";
 import { extractAuthorName } from "../../utils/authorHelper";
-import { FiBookOpen, FiCalendar, FiUsers } from "react-icons/fi";
 
 import Sidebar from "./components/Sidebar";
 import Topbar from "./components/Topbar";
 import StatCard from "./components/StatCard";
+import LiveAdminsWidget from "./components/LiveAdminsWidget";
 
 import "./style/admin.css";
 
@@ -85,6 +85,8 @@ export default function Dashboard() {
               icon="👥"
             />
           </div>
+
+          <LiveAdminsWidget />
         </div>
       </div>
     </div>
