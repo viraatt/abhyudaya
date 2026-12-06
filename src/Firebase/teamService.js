@@ -31,42 +31,69 @@ const teamMetaYearsDoc = doc(db, "team_meta", "years");
 
 export const DEFAULT_TEAM_YEARS = ["2025", "2026", "2027", "2028"];
 
+function normalizeTeamMember(m) {
+  const isDev = isAbhyudayaDeveloper(m);
+  const memberYear = isDev
+    ? ABHYUDAYA_DEV_COMMON_YEAR
+    : String(m.year ?? m.batch ?? m.session ?? m.academicYear ?? m.teamYear ?? "2026").trim();
+  return {
+    ...m,
+    level: isDev ? LEVELS.WEB_DEV : (m.level || LEVELS.EXECUTIVE),
+    department: isDev ? "Web Development" : (m.department || "Operations"),
+    category: isDev ? "Abhyudaya Developers" : (m.category || "Executive Board"),
+    year: memberYear,
+    batch: memberYear,
+  };
+}
+
 /**
  * Retrieves all configured team academic/executive years.
  * Reads configured years from Firestore `team_meta/years`,
- * scans existing `team` documents for any year values,
- * and merges them with default base years.
+ * and optionally scans existing `team` documents for year values.
  */
-export async function getTeamYears() {
+export async function getTeamYears({ includeTeamScan = false } = {}) {
   const yearsSet = new Set(DEFAULT_TEAM_YEARS);
 
-  try {
-    const metaSnap = await getDoc(teamMetaYearsDoc);
-    if (metaSnap.exists()) {
-      const data = metaSnap.data();
-      if (Array.isArray(data.years)) {
-        data.years.forEach((yr) => {
-          if (yr && String(yr).trim()) {
-            yearsSet.add(String(yr).trim());
-          }
-        });
+  if (includeTeamScan) {
+    try {
+      const metaSnap = await getDoc(teamMetaYearsDoc);
+      if (metaSnap.exists()) {
+        const data = metaSnap.data();
+        if (Array.isArray(data.years)) {
+          data.years.forEach((year) => {
+            if (year && String(year).trim()) yearsSet.add(String(year).trim());
+          });
+        }
       }
+    } catch (err) {
+      console.warn("Could not fetch team_meta/years doc:", err.message);
     }
-  } catch (err) {
-    console.warn("Could not fetch team_meta/years doc:", err.message);
-  }
 
-  try {
-    const snapshot = await getDocs(teamRef);
-    snapshot.docs.forEach((d) => {
-      const data = d.data();
-      const yr = data.year ?? data.batch ?? data.session ?? data.academicYear ?? data.teamYear;
-      if (yr && String(yr).trim()) {
-        yearsSet.add(String(yr).trim());
+    try {
+      const snapshot = await getDocs(teamRef);
+      snapshot.docs.forEach((d) => {
+        const data = d.data();
+        const yr = data.year ?? data.batch ?? data.session ?? data.academicYear ?? data.teamYear;
+        if (yr && String(yr).trim()) {
+          yearsSet.add(String(yr).trim());
+        }
+      });
+    } catch (err) {
+      console.warn("Could not scan team collection for unique years:", err.message);
+    }
+  } else {
+    try {
+      const response = await fetch("/api/team/public");
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success || !Array.isArray(result.years)) {
+        throw new Error(result.error || `Failed to load team years (${response.status}).`);
       }
-    });
-  } catch (err) {
-    console.warn("Could not scan team collection for unique years:", err.message);
+      result.years.forEach((year) => {
+        if (year && String(year).trim()) yearsSet.add(String(year).trim());
+      });
+    } catch (err) {
+      console.warn("Could not fetch public team years:", err.message);
+    }
   }
 
   // Sort years numerically if 4-digit years, otherwise alphabetically
@@ -138,30 +165,13 @@ export async function deleteTeamYear(year) {
  * If `year` argument is specified, filters results to that academic year.
  */
 export async function getTeamMembers(year = null) {
-  let docs = [];
-  try {
-    const q = query(teamRef, orderBy("order", "asc"));
-    const snapshot = await getDocs(q);
-    docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-  } catch (err) {
-    const snapshot = await getDocs(teamRef);
-    docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const response = await fetch("/api/team/public");
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.success || !Array.isArray(result.members)) {
+    throw new Error(result.error || `Failed to load team members (${response.status}).`);
   }
 
-  const normalized = docs.map((m) => {
-    const isDev = isAbhyudayaDeveloper(m);
-    const memberYear = isDev
-      ? ABHYUDAYA_DEV_COMMON_YEAR
-      : String(m.year ?? m.batch ?? m.session ?? m.academicYear ?? m.teamYear ?? "2026").trim();
-    return {
-      ...m,
-      level: isDev ? LEVELS.WEB_DEV : (m.level || LEVELS.EXECUTIVE),
-      department: isDev ? "Web Development" : (m.department || "Operations"),
-      category: isDev ? "Abhyudaya Developers" : (m.category || "Executive Board"),
-      year: memberYear,
-      batch: memberYear,
-    };
-  });
+  const normalized = result.members.map(normalizeTeamMember);
 
   if (year) {
     const target = String(year).trim();
@@ -172,6 +182,19 @@ export async function getTeamMembers(year = null) {
   }
 
   return normalized;
+}
+
+export async function getAdminTeamMembers() {
+  let docs = [];
+  try {
+    const q = query(teamRef, orderBy("order", "asc"));
+    const snapshot = await getDocs(q);
+    docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+  } catch (err) {
+    const snapshot = await getDocs(teamRef);
+    docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+  }
+  return docs.map(normalizeTeamMember);
 }
 
 /**
@@ -413,5 +436,3 @@ export async function batchDeleteTeamMembers(ids) {
   });
   await batch.commit();
 }
-
-

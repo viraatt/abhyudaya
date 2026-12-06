@@ -48,7 +48,7 @@ export default async function handler(req, res) {
     req.socket?.remoteAddress ||
     "unknown";
 
-  if (!checkRateLimit(ip, 60, 60000)) {
+  if (!checkRateLimit(ip, 60, 60000).allowed) {
     return res.status(429).json({
       success: false,
       error: "Too many admin requests. Please slow down.",
@@ -325,7 +325,6 @@ export default async function handler(req, res) {
           capsuleCode: capsuleData.capsuleCode,
           details: {
             previousNotificationStatus: capsuleData.notificationStatus,
-            recipientEmail: capsuleData.email,
           },
         });
 
@@ -370,7 +369,6 @@ export default async function handler(req, res) {
         capsuleId,
         capsuleCode: capsuleData.capsuleCode,
         details: {
-          deletedStudentEmail: capsuleData.email,
           capsuleCode: capsuleData.capsuleCode,
         },
       });
@@ -387,6 +385,13 @@ export default async function handler(req, res) {
     });
   } catch (error) {
     console.error("[api/admin/time-capsules] Internal Error:", error);
+    if (error.code === "AUDIT_WRITE_FAILED") {
+      return res.status(500).json({
+        success: false,
+        actionMayHaveCompleted: true,
+        error: "The capsule action may have succeeded, but its audit record could not be written. Verify the capsule state before retrying.",
+      });
+    }
     return res.status(500).json({
       success: false,
       error: "Internal server error handling admin request.",

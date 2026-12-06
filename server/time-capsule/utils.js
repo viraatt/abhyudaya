@@ -24,7 +24,6 @@ function loadServiceAccount() {
     process.env.FIREBASE_KEY,
     process.env.SERVICE_ACCOUNT,
     process.env.SERVICE_ACCOUNT_KEY,
-    process.env.VITE_FIREBASE_SERVICE_ACCOUNT,
     process.env.FIREBASE_ADMIN_KEY,
     process.env.GCP_SERVICE_ACCOUNT,
   ];
@@ -322,16 +321,22 @@ export function checkRateLimit(ip = "anonymous", limit = 15, windowMs = 60000) {
   };
 }
 
-/**
- * Derives a 256-bit symmetric encryption key from environment secrets.
- */
-function getEncryptionKey() {
-  const secret =
-    process.env.CAPSULE_ENCRYPTION_KEY ||
-    process.env.CRON_SECRET ||
-    process.env.FIREBASE_PRIVATE_KEY ||
-    "abhyudaya-capsule-secure-fallback-key-2026";
+const LEGACY_CAPSULE_ENCRYPTION_KEY = "abhyudaya-capsule-secure-fallback-key-2026";
+
+function deriveEncryptionKey(secret) {
+  if (Buffer.byteLength(secret, "utf8") < 32) {
+    throw new Error("CAPSULE_ENCRYPTION_KEY must contain at least 32 UTF-8 bytes.");
+  }
   return crypto.createHash("sha256").update(secret).digest();
+}
+
+function getEncryptionKey() {
+  const secret = process.env.CAPSULE_ENCRYPTION_KEY;
+  if (secret) return deriveEncryptionKey(secret);
+  if (process.env.VERCEL || process.env.NODE_ENV === "production") {
+    throw new Error("CAPSULE_ENCRYPTION_KEY is required for production token encryption.");
+  }
+  return deriveEncryptionKey(LEGACY_CAPSULE_ENCRYPTION_KEY);
 }
 
 /**
@@ -369,13 +374,31 @@ export function decryptToken(encryptedString) {
     throw new Error("Malformed encrypted token payload.");
   }
   const [ivHex, authTagHex, ciphertextHex] = parts;
-  const key = getEncryptionKey();
   const iv = Buffer.from(ivHex, "hex");
   const authTag = Buffer.from(authTagHex, "hex");
-  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
-  decipher.setAuthTag(authTag);
-  let decrypted = decipher.update(ciphertextHex, "hex", "utf8");
-  decrypted += decipher.final("utf8");
-  return decrypted;
-}
+  const configuredSecret = process.env.CAPSULE_ENCRYPTION_KEY;
+  const secrets = [
+    ...(configuredSecret ? [configuredSecret] : []),
+    LEGACY_CAPSULE_ENCRYPTION_KEY,
+  ];
+  const keys = [...new Set(secrets.map(deriveEncryptionKey))];
+  let lastError;
 
+  for (const key of keys) {
+    try {
+      const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+      decipher.setAuthTag(authTag);
+      let decrypted = decipher.update(ciphertextHex, "hex", "utf8");
+      decrypted += decipher.final("utf8");
+      if (key.equals(deriveEncryptionKey(LEGACY_CAPSULE_ENCRYPTION_KEY)) && configuredSecret) {
+        console.warn("[TimeCapsule] Decrypted a legacy capsule token; re-encryption is required.");
+      }
+      return decrypted;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw new Error("Unable to decrypt time-capsule token with the configured or legacy key.", {
+    cause: lastError,
+  });
+}

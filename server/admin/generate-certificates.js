@@ -24,7 +24,7 @@ export default async function handler(req, res) {
     req.socket?.remoteAddress ||
     "unknown";
 
-  if (!checkRateLimit(ip, 120, 60000)) {
+  if (!checkRateLimit(ip, 120, 60000).allowed) {
     return res.status(429).json({
       success: false,
       error: "Too many requests. Please slow down.",

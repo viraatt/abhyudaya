@@ -54,8 +54,6 @@ export default async function handler(req, res) {
   let token = "";
   if (authHeader.startsWith("Bearer ")) {
     token = authHeader.substring(7).trim();
-  } else if (req.body && req.body.idToken) {
-    token = req.body.idToken;
   }
 
   if (!token) {
@@ -66,7 +64,7 @@ export default async function handler(req, res) {
   let decodedUser = null;
 
   try {
-    decodedUser = await auth.verifyIdToken(token);
+    decodedUser = await auth.verifyIdToken(token, true);
   } catch (authErr) {
     console.error("[server/polls/vote] verifyIdToken error:", authErr.message);
     return res.status(401).json({ success: false, error: "Invalid or expired authentication token." });
@@ -93,6 +91,9 @@ export default async function handler(req, res) {
 
   if (!Array.isArray(selectedOptions) || selectedOptions.length === 0) {
     return res.status(400).json({ success: false, error: "selectedOptions must be a non-empty array of option IDs." });
+  }
+  if (selectedOptions.some((optionId) => typeof optionId !== "string") || new Set(selectedOptions).size !== selectedOptions.length) {
+    return res.status(400).json({ success: false, error: "selectedOptions must contain unique string option IDs." });
   }
 
   const pollRef = db.collection("polls").doc(pollId);

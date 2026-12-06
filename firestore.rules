@@ -122,14 +122,13 @@ service cloud.firestore {
 
     // ============================================================
     // BLOGS
-    // Public: read published blogs only.
+    // Public blog reads use the allowlisted server API; direct reads are admin-only.
     // Super Admin: full create/update/delete including publishing alumni articles.
     // Blog Admin: can manage standard blogs, but CANNOT publish alumni articles.
     // Alumni can edit, unpublish, and delete only their own linked contributions.
     // ============================================================
     match /blogs/{blogId} {
       allow read: if isAdmin(['super_admin', 'blog_admin'])
-        || resource.data.status == 'Published'
         || (isAdmin(['alumni'])
           && resource.data.isAlumniContribution == true
           && (ownsAlumniArticle(resource.data) || ownsLinkedAlumniBlog(blogId, resource.data)));
@@ -182,11 +181,7 @@ service cloud.firestore {
           && resource.data.authorUid == request.auth.uid)
         || (isAdmin(['alumni'])
           && request.auth != null
-          && resource.data.authorId == request.auth.uid)
-        // Public article pages use the sanitized blogs document; keep private
-        // submission details (including author email) out of authenticated reads.
-        || (request.auth == null
-          && (resource.data.status == 'published' || resource.data.status == 'approved'));
+          && resource.data.authorId == request.auth.uid);
 
       allow create: if isAdmin(['super_admin', 'blog_admin'])
         || (isAdmin(['alumni'])
@@ -252,11 +247,13 @@ service cloud.firestore {
 
     // ============================================================
     // BLOG COMMENTS
-    // Public: read + create.
+    // Public: read comments only for published blogs + create.
     // Admins: update/delete.
     // ============================================================
     match /blogs/{blogId}/comments/{commentId} {
-      allow read: if true;
+      allow read: if isAdmin(['super_admin', 'blog_admin'])
+        || (exists(/databases/$(database)/documents/blogs/$(blogId))
+          && get(/databases/$(database)/documents/blogs/$(blogId)).data.status == 'Published');
 
       allow create: if request.auth != null
         && request.resource.data.keys().hasOnly([
@@ -274,7 +271,7 @@ service cloud.firestore {
 
     // ============================================================
     // TEAM
-    // Public: read.
+    // Public profiles are served by an allowlisted server API; direct reads are admin-only.
     // Admins (super_admin): full CRUD with Abhyudaya Developers protections.
     // ============================================================
 
@@ -284,7 +281,7 @@ service cloud.firestore {
     }
 
     match /team/{memberId} {
-      allow read: if true;
+      allow read: if isAdmin(['super_admin']);
 
       // Create: if level is web-dev, year must be common or 2026 (cannot assign to a specific year), category must be Abhyudaya Developers.
       allow create: if isAdmin(['super_admin'])
@@ -351,11 +348,11 @@ service cloud.firestore {
 
     // ============================================================
     // EVENT REVIEWS
-    // Public: read approved reviews + submit review.
+    // Public reads use an allowlisted API so private review fields stay hidden.
     // Admins: manage reviews.
     // ============================================================
     match /event_reviews/{reviewId} {
-      allow read: if resource.data.status == 'approved';
+      allow read: if isAdmin(['super_admin', 'event_admin']);
 
       allow create: if request.resource.data.keys().hasOnly([
         'eventId',
@@ -377,18 +374,23 @@ service cloud.firestore {
       ])
       && request.resource.data.eventId is string
       && request.resource.data.name is string
-      && request.resource.data.rating is number;
+      && request.resource.data.rating is number
+      && request.resource.data.rating >= 1
+      && request.resource.data.rating <= 5
+      && request.resource.data.status == 'pending'
+      && request.resource.data.featured == false
+      && request.resource.data.verifiedAttendee == false;
 
       allow update, delete: if isAdmin(['super_admin']);
     }
 
     // ============================================================
     // MEDIA
-    // Public: read.
+    // Media metadata is admin-only; public pages use published album/media fields.
     // Admins: full CRUD.
     // ============================================================
     match /media/{mediaId} {
-      allow read: if true;
+      allow read: if isAdmin(['super_admin', 'blog_admin', 'event_admin']);
 
       allow create, update, delete:
         if isAdmin(['super_admin', 'blog_admin', 'event_admin']);
@@ -416,19 +418,14 @@ service cloud.firestore {
     }
 
     // ============================================================
-    // TIME CAPSULES
-    // Public creation and opening are validated strictly through serverless
-    // APIs using the Firebase Admin SDK. Browser clients cannot read,
-    // create, update, or delete records directly.
-    // Admins (super_admin, event_admin): read, update, delete.
-    // ============================================================
     // ============================================================
     // CERTIFICATES
-    // Public: read (for student verification and viewing).
+    // Public verification is served by a server API that returns only
+    // approved public fields. Direct reads are restricted to admins.
     // Admins (super_admin, event_admin): create, update, delete.
     // ============================================================
     match /certificates/{certId} {
-      allow read: if true;
+      allow read: if isAdmin(['super_admin', 'event_admin']);
       allow create, update, delete: if isAdmin(['super_admin', 'event_admin']);
     }
 
@@ -450,7 +447,7 @@ service cloud.firestore {
 
     // ============================================================
     // CERTIFICATES & GENERATOR
-    // Public: read certificates for verification / search.
+    // Certificate verification is served by an allowlisted server API.
     // Admins (super_admin, event_admin): full CRUD.
     // ============================================================
     match /certificateCounters/{counterId} {
@@ -550,22 +547,14 @@ service cloud.firestore {
     //   - Draft and archived polls are invisible to non-admins.
     //
     // VOTING SECURITY:
-    //   - Vote aggregates (options.voteCount, totalVotes, totalParticipants)
-    //     on the poll document can ONLY be updated by authorised admins or as
-    //     part of the client-side atomic Firestore transaction in submitVote().
-    //   - The transaction enforces: poll must be active, voter must be
-    //     authenticated, user has not already voted (checked via votes subcollection),
-    //     and only the whitelisted aggregate fields are modified.
-    //   - Students CANNOT freely call updateDoc() on a poll to change vote counts;
-    //     the rule requires the update to touch only the four aggregate keys and
-    //     the poll must currently be active.
+    //   - Vote records and aggregates are written only by the server API's
+    //     authenticated transaction. Client SDK writes are denied.
+    //   - The server transaction enforces poll state, valid options, and
+    //     duplicate-vote prevention before updating aggregates.
     //
     // VOTES SUBCOLLECTION (/polls/{pollId}/votes/{userId}):
-    //   - Document ID must equal the authenticated user's UID (no spoofing).
-    //   - Document must not already exist (duplicate voting prevented at rule level).
-    //   - Only the whitelisted fields are accepted.
-    //   - Votes are immutable: no client-side update allowed.
-    //   - Only admins can delete individual vote records.
+    //   - Individual votes are readable only by the voter and authorized admins.
+    //   - Client create/update is denied; only admins can delete vote records.
     //   - Only the voter themselves or an admin can read a vote document.
     // ============================================================
     match /polls/{pollId} {
@@ -576,18 +565,8 @@ service cloud.firestore {
       // Only admins can create or delete polls (includes save-as-draft).
       allow create, delete: if isAdmin(['super_admin', 'event_admin']);
 
-      // Admins can update any field (edit, publish, close, archive, reschedule).
-      // Authenticated voters can update ONLY the four aggregate counters on an
-      // active poll (this is the atomic transaction path in submitVote()).
-      // No other update is permitted.
-      allow update: if isAdmin(['super_admin', 'event_admin'])
-        || (
-          request.auth != null
-          && resource.data.status == 'active'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'options', 'totalVotes', 'totalParticipants', 'updatedAt'
-          ])
-        );
+      // Votes and aggregate counts are committed atomically by the server API.
+      allow update: if isAdmin(['super_admin', 'event_admin']);
 
       // ---- Votes subcollection ----------------------------------------
       match /votes/{userId} {
@@ -595,26 +574,8 @@ service cloud.firestore {
         allow read: if request.auth != null
           && (request.auth.uid == userId || isAdmin(['super_admin', 'event_admin']));
 
-        // Strict one-time vote creation:
-        //   1. Voter must be authenticated.
-        //   2. Document ID must match the authenticated UID (no impersonation).
-        //   3. Vote document must not already exist (duplicate prevention).
-        //   4. Only whitelisted fields accepted.
-        //   5. userId field inside the document must match the authenticated UID.
-        //   6. selectedOptions must be a non-empty list.
-        allow create: if request.auth != null
-          && request.auth.uid == userId
-          && !exists(/databases/$(database)/documents/polls/$(pollId)/votes/$(userId))
-          && request.resource.data.keys().hasOnly([
-               'userId', 'userEmail', 'userName',
-               'selectedOptions', 'submittedAt', 'pollId'
-             ])
-          && request.resource.data.userId == request.auth.uid
-          && request.resource.data.selectedOptions is list
-          && request.resource.data.selectedOptions.size() > 0;
-
-        // Votes are immutable — no client can ever update a submitted vote.
-        allow update: if false;
+        // Vote writes are server-only so counts cannot be forged independently.
+        allow create, update: if false;
 
         // Only admins can remove individual vote records (e.g., fraud resolution).
         allow delete: if isAdmin(['super_admin', 'event_admin']);
@@ -635,8 +596,7 @@ service cloud.firestore {
 
     match /admin_presence/{adminUid} {
       allow read: if isCoreAdmin();
-      allow create, update: if isCoreAdmin() && request.auth.uid == adminUid;
-      allow delete: if false;
+      allow create, update, delete: if false;
     }
 
     match /admin_conversations/{conversationId} {
@@ -653,6 +613,15 @@ service cloud.firestore {
     }
 
     // ============================================================
+    // TIME CAPSULES
+    // All capsule operations go through server APIs. Direct client
+    // access could expose private answers and token metadata.
+    // ============================================================
+    match /time_capsules/{capsuleId} {
+      allow read, create, update, delete: if false;
+    }
+
+    // ============================================================
     // ADMIN ACTIVITY & AUDIT LOGS (APPEND-ONLY)
     // Strictly readable and creatable only by verified core admins.
     // Updates and deletions are permanently forbidden to preserve
@@ -660,11 +629,7 @@ service cloud.firestore {
     // ============================================================
     match /audit_logs/{logId} {
       allow read: if isCoreAdmin();
-      allow create: if isCoreAdmin()
-        && request.resource.data.adminUid == request.auth.uid
-        && request.resource.data.action is string
-        && request.resource.data.module is string;
-      allow update, delete: if false;
+      allow create, update, delete: if false;
     }
   }
 }

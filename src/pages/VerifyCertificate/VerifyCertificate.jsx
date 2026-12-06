@@ -2,40 +2,38 @@ import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import PageHero from "../../components/PageHero.jsx";
-import { getCertificateById } from "../../Firebase/certificateService.js";
+import { getPublicCertificateById } from "../../Firebase/certificateService.js";
 import "./VerifyCertificate.css";
 
 const SITE_URL = "https://www.abhyudayaclub.in";
 
 export default function VerifyCertificate() {
   const { certificateId } = useParams();
-  const [loading, setLoading] = useState(true);
-  const [certificate, setCertificate] = useState(null);
-  const [notFound, setNotFound] = useState(false);
-  const [error, setError] = useState(null);
+  const [verification, setVerification] = useState(null);
 
   useEffect(() => {
     let isMounted = true;
-    setLoading(true);
-    setNotFound(false);
-    setError(null);
-    setCertificate(null);
 
-    getCertificateById(certificateId)
+    getPublicCertificateById(certificateId)
       .then((cert) => {
         if (!isMounted) return;
-        if (cert) {
-          setCertificate(cert);
-        } else {
-          setNotFound(true);
-        }
+        setVerification({
+          certificateId,
+          certificate: cert,
+          notFound: !cert,
+          error: null,
+        });
       })
       .catch((err) => {
         console.error("Verification error:", err);
-        if (isMounted) setError(err);
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
+        if (isMounted) {
+          setVerification({
+            certificateId,
+            certificate: null,
+            notFound: false,
+            error: err,
+          });
+        }
       });
 
     return () => {
@@ -43,6 +41,12 @@ export default function VerifyCertificate() {
     };
   }, [certificateId]);
 
+  const currentVerification =
+    verification?.certificateId === certificateId ? verification : null;
+  const loading = !currentVerification;
+  const certificate = currentVerification?.certificate || null;
+  const notFound = currentVerification?.notFound || false;
+  const error = currentVerification?.error || null;
   const verifyUrl = `${window.location.origin}/verify/${certificateId}`;
   const qrCodeApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&margin=10&data=${encodeURIComponent(
     verifyUrl

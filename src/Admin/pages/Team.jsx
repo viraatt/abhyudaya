@@ -11,11 +11,10 @@ import {
   ROLE_PRESETS,
   isValidUrl,
   ABHYUDAYA_DEV_COMMON_YEAR,
-  ABHYUDAYA_DEV_FIXED_YEAR,
   isAbhyudayaDeveloper,
 } from "../../components/team/teamUtils";
 import {
-  getTeamMembers,
+  getAdminTeamMembers,
   addTeamMember,
   updateTeamMember,
   deleteTeamMember,
@@ -115,6 +114,11 @@ export default function Team() {
 
   // Multi-Selection State
   const [selectedMemberIds, setSelectedMemberIds] = useState([]);
+  const changeSelectedYear = useCallback((year) => {
+    if (year === selectedYear) return;
+    setSelectedYear(year);
+    setSelectedMemberIds([]);
+  }, [selectedYear]);
   const [showMoveYearModal, setShowMoveYearModal] = useState(false);
   const [targetMoveYear, setTargetMoveYear] = useState("");
   const [isMovingYear, setIsMovingYear] = useState(false);
@@ -139,18 +143,13 @@ export default function Team() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [showUnsavedModal, setShowUnsavedModal] = useState(false);
 
-  // Clear selections when switching academic year
-  useEffect(() => {
-    setSelectedMemberIds([]);
-  }, [selectedYear]);
-
   // Load team data & years from Firestore
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
       const [membersData, yearsData] = await Promise.all([
-        getTeamMembers(),
-        getTeamYears(),
+        getAdminTeamMembers(),
+        getTeamYears({ includeTeamScan: true }),
       ]);
       setMembers(membersData || []);
       if (Array.isArray(yearsData) && yearsData.length > 0) {
@@ -169,8 +168,8 @@ export default function Team() {
     const fetchInitialData = async () => {
       try {
         const [membersData, yearsData] = await Promise.all([
-          getTeamMembers(),
-          getTeamYears(),
+          getAdminTeamMembers(),
+          getTeamYears({ includeTeamScan: true }),
         ]);
         if (active) {
           setMembers(membersData || []);
@@ -583,7 +582,7 @@ export default function Team() {
     }
     if (availableYears.includes(clean)) {
       toast.info(`Year "${clean}" is already in your year list.`);
-      setSelectedYear(clean);
+      changeSelectedYear(clean);
       setShowAddYearModal(false);
       return;
     }
@@ -600,7 +599,7 @@ export default function Team() {
           return a.localeCompare(b);
         });
       });
-      setSelectedYear(clean);
+      changeSelectedYear(clean);
       setShowAddYearModal(false);
       toast.success(`Year ${clean} initialized successfully! You can now add members for ${clean}.`);
     } catch (err) {
@@ -811,7 +810,7 @@ export default function Team() {
       setShowDrawer(false);
       resetForm();
       if (!isDev && targetYear !== selectedYear) {
-        setSelectedYear(targetYear);
+        changeSelectedYear(targetYear);
       }
       await loadData();
     } catch (err) {
@@ -949,7 +948,7 @@ export default function Team() {
                         if (e.target.value === "__add_new__") {
                           handleOpenAddYearModal();
                         } else {
-                          setSelectedYear(e.target.value);
+                          changeSelectedYear(e.target.value);
                         }
                       }}
                       title="Choose academic or executive year to manage"

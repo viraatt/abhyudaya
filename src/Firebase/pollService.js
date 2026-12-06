@@ -7,14 +7,12 @@ import {
   updateDoc,
   deleteDoc,
   query,
-  where,
   orderBy,
   onSnapshot,
-  runTransaction,
   serverTimestamp,
   Timestamp,
 } from "firebase/firestore";
-import { db } from "./firebase.js";
+import { auth, db } from "./firebase.js";
 
 const POLLS_COLLECTION = "polls";
 const pollsRef = collection(db, POLLS_COLLECTION);
@@ -367,7 +365,7 @@ export async function getUserVote(pollId, userId) {
 }
 
 /**
- * Submits a vote using Server API (with atomic Firestore transaction fallback).
+ * Submits a vote through the server-authoritative API.
  * Guarantees duplicate vote prevention, timing validation, and accurate aggregate counts.
  *
  * @param {string} pollId
@@ -385,11 +383,17 @@ export async function submitVote(pollId, selectedOptions, user) {
   if (!Array.isArray(selectedOptions) || selectedOptions.length === 0) {
     throw new Error("Please select at least one voting option.");
   }
+  if (new Set(selectedOptions).size !== selectedOptions.length) {
+    throw new Error("The same voting option cannot be selected more than once.");
+  }
 
-  // 1. Attempt Server-side Trusted Vote Submission
-  try {
-    const idToken = typeof user.getIdToken === "function" ? await user.getIdToken() : null;
-    if (idToken) {
+  // The server transaction is the only permitted vote-write path.
+  const firebaseUser = auth.currentUser;
+  if (!firebaseUser || firebaseUser.uid !== user.uid) {
+    throw new Error("Your authentication session is no longer available. Please sign in again.");
+  }
+  const idToken = await firebaseUser.getIdToken();
+  if (idToken) {
       const response = await fetch("/api/polls/vote", {
         method: "POST",
         headers: {
@@ -413,100 +417,7 @@ export async function submitVote(pollId, selectedOptions, user) {
         throw new Error(errJson.error || errJson.message || "Vote could not be processed.");
       }
     }
-  } catch (apiErr) {
-    // If it's a known validation error from server (e.g. already voted), propagate it
-    if (
-      apiErr.message.includes("already voted") ||
-      apiErr.message.includes("closed") ||
-      apiErr.message.includes("not active") ||
-      apiErr.message.includes("single-choice")
-    ) {
-      throw apiErr;
-    }
-    console.warn("[pollService] Server API vote endpoint fallback to Firestore transaction:", apiErr.message);
-  }
-
-  // 2. Client-side Atomic Firestore Transaction (Secure fallback governed by firestore.rules)
-  const pollRef = doc(db, POLLS_COLLECTION, pollId);
-  const voteRef = doc(db, POLLS_COLLECTION, pollId, "votes", user.uid);
-
-  return await runTransaction(db, async (transaction) => {
-    // Check if user already voted
-    const existingVoteSnap = await transaction.get(voteRef);
-    if (existingVoteSnap.exists()) {
-      throw new Error("You have already voted in this poll. Duplicate voting is prevented.");
-    }
-
-    // Read poll document
-    const pollSnap = await transaction.get(pollRef);
-    if (!pollSnap.exists()) {
-      throw new Error("The requested poll does not exist.");
-    }
-
-    const poll = pollSnap.data();
-    const computedStatus = computePollStatus(poll);
-
-    if (computedStatus !== "active") {
-      if (computedStatus === "closed") {
-        throw new Error("Voting is closed for this poll.");
-      }
-      if (computedStatus === "scheduled") {
-        throw new Error("Voting has not started yet.");
-      }
-      throw new Error("This poll is not currently accepting votes.");
-    }
-
-    // Single-choice check
-    if (!poll.allowMultiple && selectedOptions.length > 1) {
-      throw new Error("This is a single-choice poll. Only one option can be selected.");
-    }
-
-    // Verify option IDs exist
-    const validOptionIds = new Set((poll.options || []).map((o) => o.id));
-    for (const optId of selectedOptions) {
-      if (!validOptionIds.has(optId)) {
-        throw new Error("One or more selected options are invalid.");
-      }
-    }
-
-    // Compute updated option counts
-    const updatedOptions = (poll.options || []).map((opt) => {
-      if (selectedOptions.includes(opt.id)) {
-        return {
-          ...opt,
-          voteCount: (opt.voteCount || 0) + 1,
-        };
-      }
-      return opt;
-    });
-
-    const newTotalVotes = (poll.totalVotes || 0) + selectedOptions.length;
-    const newTotalParticipants = (poll.totalParticipants || 0) + 1;
-
-    // Create vote document
-    transaction.set(voteRef, {
-      userId: user.uid,
-      userEmail: user.email || "",
-      userName: user.displayName || "",
-      selectedOptions,
-      pollId,
-      submittedAt: serverTimestamp(),
-    });
-
-    // Update poll totals
-    transaction.update(pollRef, {
-      options: updatedOptions,
-      totalVotes: newTotalVotes,
-      totalParticipants: newTotalParticipants,
-      updatedAt: serverTimestamp(),
-    });
-
-    return {
-      success: true,
-      message: "Vote cast successfully!",
-      selectedOptions,
-    };
-  });
+  throw new Error("Vote could not be processed.");
 }
 
 /**

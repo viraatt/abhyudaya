@@ -27,6 +27,10 @@ import * as adminSendNotification from "./admin/send-notification.js";
 import * as adminTeamComms from "./admin/team-comms.js";
 import * as adminAuditLogs from "./admin/audit-logs.js";
 import * as pollVote from "./polls/vote.js";
+import * as certificateVerify from "./certificates/verify.js";
+import * as publicReviews from "./reviews/public.js";
+import * as publicBlogs from "./blogs/public.js";
+import * as publicTeam from "./team/public.js";
 
 /**
  * Route table — register every new endpoint here (single place).
@@ -46,6 +50,10 @@ const ROUTES = [
   { path: "/api/time-capsule/verify", handler: timeCapsuleVerify.default },
   { path: "/api/time-capsule/notify-cron", handler: notifyCron.default },
   { path: "/api/polls/vote", handler: pollVote.default },
+  { path: "/api/certificates/verify", handler: certificateVerify.default },
+  { path: "/api/reviews/public", handler: publicReviews.default },
+  { path: "/api/blogs/public", handler: publicBlogs.default },
+  { path: "/api/team/public", handler: publicTeam.default },
 ];
 
 /**

@@ -24,9 +24,22 @@ function normalizeString(str) {
   return (str || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+async function lookupPublicCertificate(criteria) {
+  const response = await fetch("/api/certificates/verify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(criteria),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || "Unable to verify this certificate right now.");
+  }
+  return data.certificate || null;
+}
+
 /**
- * Search Firestore for a certificate matching rollNo and student name.
- * Performs case-insensitive and whitespace-insensitive matching.
+ * Search for a certificate matching rollNo and student name through the
+ * server API, which returns only public verification fields.
  *
  * @param {string} rollNo
  * @param {string} name
@@ -40,38 +53,13 @@ export async function searchCertificate(rollNo, name) {
     return null;
   }
 
-  // Primary lookup by rollNoClean
-  const q = query(certificatesRef, where("rollNoClean", "==", cleanRoll));
-  const snapshot = await getDocs(q);
+  return lookupPublicCertificate({ rollNo: cleanRoll, name: cleanName });
+}
 
-  if (snapshot.empty) {
-    return null;
-  }
-
-  // Find exact match by nameLower (handling double spaces, case)
-  const matchDoc = snapshot.docs.find((d) => {
-    const data = d.data();
-    const docNameLower = normalizeString(data.nameLower || data.name);
-    return docNameLower === cleanName;
-  });
-
-  if (!matchDoc) {
-    return null;
-  }
-
-  const data = matchDoc.data();
-  return {
-    id: matchDoc.id,
-    certificateId: data.certificateId || matchDoc.id,
-    eventId: data.eventId || "",
-    rollNo: data.rollNo || "",
-    name: data.name || "",
-    eventName: data.eventName || "",
-    eventDate: data.eventDate || "",
-    certificateType: data.certificateType || "Participation",
-    certificateUrl: data.certificateUrl || "",
-    createdAt: data.createdAt ? data.createdAt.toDate?.() || data.createdAt : null,
-  };
+export async function getPublicCertificateById(certificateId) {
+  const cleanId = (certificateId || "").trim();
+  if (!cleanId) return null;
+  return lookupPublicCertificate({ certificateId: cleanId });
 }
 
 /**

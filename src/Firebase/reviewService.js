@@ -7,10 +7,7 @@ import {
   updateDoc,
   serverTimestamp,
   query,
-  where,
   orderBy,
-  limit,
-  startAfter,
 } from "firebase/firestore";
 import { db } from "./firebase";
 
@@ -25,8 +22,8 @@ export function sortReviews(reviews) {
     if (Boolean(a.featured) !== Boolean(b.featured)) {
       return b.featured ? 1 : -1;
     }
-    const aTime = a.createdAt?.seconds || 0;
-    const bTime = b.createdAt?.seconds || 0;
+    const aTime = a.createdAt?.seconds || Date.parse(a.createdAt) || 0;
+    const bTime = b.createdAt?.seconds || Date.parse(b.createdAt) || 0;
     return bTime - aTime;
   });
 }
@@ -80,42 +77,22 @@ export async function submitReview(reviewData) {
  * Limits reads to 5 items per batch.
  */
 export async function getApprovedReviewsPage({ eventId = null, pageSize = 5, lastDoc = null } = {}) {
-  try {
-    const constraints = [where("status", "==", "approved")];
+  const params = new URLSearchParams();
+  if (eventId) params.set("eventId", eventId);
+  params.set("limit", String(Math.min(Math.max(Number(pageSize) || 5, 1), 20)));
+  if (typeof lastDoc === "string" && lastDoc) params.set("cursor", lastDoc);
 
-    if (eventId) {
-      constraints.push(where("eventId", "==", eventId));
-    }
-
-    constraints.push(orderBy("createdAt", "desc"));
-    constraints.push(limit(pageSize));
-
-    if (lastDoc) {
-      constraints.push(startAfter(lastDoc));
-    }
-
-    const q = query(reviewsRef, ...constraints);
-    const snapshot = await getDocs(q);
-
-    const reviews = snapshot.docs.map(formatReviewDoc);
-    const newLastDoc = snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
-    const hasMore = snapshot.docs.length === pageSize;
-
-    return { reviews, lastDoc: newLastDoc, hasMore };
-  } catch (err) {
-    console.warn("getApprovedReviewsPage fallback:", err);
-    // Fallback without compound index
-    const constraints = [where("status", "==", "approved"), limit(pageSize)];
-    if (lastDoc) constraints.push(startAfter(lastDoc));
-    const fallbackQ = query(reviewsRef, ...constraints);
-    const snapshot = await getDocs(fallbackQ);
-    let reviews = snapshot.docs.map(formatReviewDoc);
-    if (eventId) {
-      reviews = reviews.filter((r) => r.eventId === eventId);
-    }
-    const newLastDoc = snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
-    return { reviews, lastDoc: newLastDoc, hasMore: snapshot.docs.length === pageSize };
+  const response = await fetch(`/api/reviews/public?${params.toString()}`);
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.success) {
+    throw new Error(result.error || `Failed to load approved reviews (${response.status}).`);
   }
+
+  return {
+    reviews: result.reviews,
+    lastDoc: result.nextCursor,
+    hasMore: result.hasMore,
+  };
 }
 
 export async function getApprovedReviewsForEvent(eventId) {

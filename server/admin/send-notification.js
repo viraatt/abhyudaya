@@ -1,4 +1,3 @@
-/* global process */
 import { getMessaging } from "firebase-admin/messaging";
 import { getFirebaseAdmin, checkRateLimit } from "../time-capsule/utils.js";
 import { authenticateAdminRequest, logAdminAction } from "../time-capsule/admin-auth.js";
@@ -34,7 +33,7 @@ export default async function handler(req, res) {
     req.socket?.remoteAddress ||
     "unknown";
 
-  if (!checkRateLimit(ip, 30, 60000)) {
+  if (!checkRateLimit(ip, 30, 60000).allowed) {
     return res.status(429).json({
       success: false,
       error: "Too many notification requests. Please slow down.",
@@ -50,7 +49,8 @@ export default async function handler(req, res) {
     });
   }
 
-  const userRole = authResult.adminUser?.role || "";
+  const adminUser = authResult.user;
+  const userRole = adminUser.role;
   const { db, Timestamp } = getFirebaseAdmin();
   const method = (req.method || "GET").toUpperCase();
 
@@ -387,8 +387,8 @@ export default async function handler(req, res) {
         actionLabel: cleanActionLabel,
         targetAudience: cleanAudience,
         idempotencyKey: cleanIdempotencyKey,
-        sentBy: authResult.adminUser?.email || "admin",
-        sentByUid: authResult.adminUser?.uid || null,
+        sentBy: adminUser.email || "admin",
+        sentByUid: adminUser.uid,
         sentAt: Timestamp.now(),
         totalRecipients,
         successCount: totalSuccess,
@@ -398,19 +398,20 @@ export default async function handler(req, res) {
       const docRef = await db.collection("notifications").add(logRecord);
 
       // Audit log
-      await logAdminAction(
-        authResult.adminUser?.uid,
-        authResult.adminUser?.email,
-        "PUSH_NOTIFICATION_BROADCAST",
-        {
+      await logAdminAction({
+        adminUser,
+        action: "PUSH_NOTIFICATION_BROADCAST",
+        recordId: docRef.id,
+        recordTitle: cleanTitle,
+        details: {
           title: cleanTitle,
           contentType: cleanContentType,
           contentId: cleanContentId,
           totalRecipients,
           successCount: totalSuccess,
           failureCount: totalFailure,
-        }
-      );
+        },
+      });
 
       return res.status(200).json({
         success: true,
@@ -422,6 +423,13 @@ export default async function handler(req, res) {
       });
     } catch (err) {
       console.error("[SendNotification] POST error:", err);
+      if (err.code === "AUDIT_WRITE_FAILED") {
+        return res.status(500).json({
+          success: false,
+          actionCompleted: true,
+          error: "The notification may already have been sent, but its audit record could not be written. Check notification history before retrying.",
+        });
+      }
       return res.status(500).json({
         success: false,
         error: "Failed to send notification: " + err.message,

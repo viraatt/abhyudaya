@@ -1,6 +1,18 @@
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue } from "firebase-admin/firestore";
 import { getFirebaseAdmin } from "./utils.js";
+import {
+  appendAuditEntry,
+  sanitizeAuditPayload,
+} from "../admin/audit-utils.js";
+
+const SERVER_AUDIT_ACTIONS = new Set([
+  "UPDATE_UNLOCK_DATE",
+  "MANUAL_UNLOCK",
+  "RESEND_NOTIFICATION",
+  "DELETE_CAPSULE",
+  "PUSH_NOTIFICATION_BROADCAST",
+]);
 
 /**
  * Authenticates an incoming admin request via Firebase Auth ID Token (Bearer token),
@@ -37,7 +49,7 @@ export async function authenticateAdminRequest(
 
   let decodedToken;
   try {
-    decodedToken = await auth.verifyIdToken(idToken);
+    decodedToken = await auth.verifyIdToken(idToken, true);
   } catch (err) {
     return {
       authorized: false,
@@ -94,22 +106,51 @@ export async function logAdminAction({
   action,
   capsuleId,
   capsuleCode = null,
+  recordId = capsuleId,
+  recordTitle = capsuleCode,
   details = {},
 }) {
+  if (
+    !adminUser?.uid ||
+    !["super_admin", "event_admin", "blog_admin"].includes(adminUser.role)
+  ) {
+    throw new Error("Cannot write an audit entry without a verified admin identity.");
+  }
+  if (typeof action !== "string" || !SERVER_AUDIT_ACTIONS.has(action.trim().toUpperCase())) {
+    throw new Error("Cannot write an audit entry for an unapproved server action.");
+  }
+
+  const now = Date.now();
+  const normalizedAction = action.trim().toUpperCase();
+  const module = normalizedAction === "PUSH_NOTIFICATION_BROADCAST"
+    ? "notifications"
+    : "time_capsules";
+  const entry = {
+    adminUid: adminUser.uid,
+    adminName: adminUser.name || "Administrator",
+    adminEmail: adminUser.email || "",
+    adminRole: adminUser.role,
+    adminPhoto: adminUser.photoURL || null,
+    action: normalizedAction,
+    module,
+    recordId: recordId ? String(recordId).slice(0, 160) : null,
+    recordTitle: recordTitle ? String(recordTitle).slice(0, 240) : null,
+    description: `${action.trim()}${recordTitle ? `: ${recordTitle}` : ""}`.slice(0, 600),
+    previousValue: null,
+    newValue: sanitizeAuditPayload(details),
+    status: "success",
+    errorMessage: null,
+    createdAtMs: now,
+    timestamp: FieldValue.serverTimestamp(),
+  };
+
   try {
     const { db } = getFirebaseAdmin();
-    await db.collection("audit_logs").add({
-      adminUid: adminUser.uid,
-      adminEmail: adminUser.email || null,
-      adminRole: adminUser.role,
-      action,
-      capsuleId,
-      capsuleCode,
-      details,
-      timestamp: FieldValue.serverTimestamp(),
-    });
+    await appendAuditEntry(db, entry);
   } catch (err) {
-    // Non-fatal: log error so main action is not blocked if audit collection has an issue
-    console.error("[audit_logs] Failed to write audit log:", err);
+    if (err.code === "AUDIT_WRITE_FAILED") throw err;
+    const auditError = new Error("The audit log write failed.", { cause: err });
+    auditError.code = "AUDIT_WRITE_FAILED";
+    throw auditError;
   }
 }

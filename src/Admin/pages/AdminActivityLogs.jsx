@@ -214,7 +214,7 @@ export default function AdminActivityLogs() {
       <div className="dashboard-main">
         <Topbar
           title="Activity & Audit Logs"
-          subtitle="Immutable real-time audit trail of administrative actions, role changes, and content updates"
+          subtitle="Server-recorded administrative activity. Direct client-side changes are not currently included."
         />
 
         <div className="dashboard-content aal-content">

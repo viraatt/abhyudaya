@@ -20,6 +20,14 @@ import { resolveAuthorName } from "../utils/authorHelper";
 
 const BLOGS_COLLECTION = "blogs";
 const blogsRef = collection(db, BLOGS_COLLECTION);
+const PRIVATE_BLOG_FIELDS = new Set([
+  "email",
+  "authorEmail",
+  "alumniEmail",
+  "reviewedBy",
+  "publishedBy",
+  "editToken",
+]);
 
 export function sanitizeAlumniAuthor(author) {
   if (!author || typeof author !== "object") return null;
@@ -37,16 +45,9 @@ export function sanitizeAlumniAuthor(author) {
 
 function formatBlogDoc(snapshotDoc) {
   const data = snapshotDoc.data();
-  // Strip sensitive author email and authentication metadata from public objects
-  const {
-    email: _rootEmail,
-    authorEmail: _authorEmail,
-    alumniEmail: _alumniEmail,
-    reviewedBy: _reviewedBy,
-    publishedBy: _publishedBy,
-    editToken: _editToken,
-    ...safeData
-  } = data;
+  const safeData = Object.fromEntries(
+    Object.entries(data).filter(([key]) => !PRIVATE_BLOG_FIELDS.has(key))
+  );
 
   const alumniAuthor = data.alumniAuthor
     ? sanitizeAlumniAuthor(data.alumniAuthor)
@@ -55,9 +56,6 @@ function formatBlogDoc(snapshotDoc) {
   return {
     id: snapshotDoc.id,
     ...safeData,
-    authorUid: data.authorUid || data.authorId || null,
-    authorId: data.authorId || data.authorUid || null,
-    submissionId: data.submissionId || null,
     alumniAuthor,
     date: data.createdAt?.toDate
       ? data.createdAt.toDate().toLocaleDateString("en-IN", {
@@ -66,6 +64,21 @@ function formatBlogDoc(snapshotDoc) {
           year: "numeric",
         })
       : "Recently",
+  };
+}
+
+function formatPublicBlog(blog) {
+  const createdAt = blog.createdAt ? new Date(blog.createdAt) : null;
+  return {
+    ...blog,
+    date:
+      createdAt && !Number.isNaN(createdAt.getTime())
+        ? createdAt.toLocaleDateString("en-IN", {
+            day: "2-digit",
+            month: "long",
+            year: "numeric",
+          })
+        : "Recently",
   };
 }
 
@@ -90,6 +103,35 @@ export const getBlogsPage = async ({
   category = "All",
   onlyPublished = true,
 } = {}) => {
+  if (onlyPublished) {
+    try {
+      const params = new URLSearchParams();
+      params.set("limit", String(Math.min(Math.max(Number(pageSize) || 6, 1), 20)));
+      if (category) params.set("category", category);
+      if (lastDoc?.id) params.set("cursor", lastDoc.id);
+      const response = await fetch(`/api/blogs/public?${params.toString()}`);
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || `Failed to load articles (${response.status}).`);
+      }
+      return {
+        blogs: result.blogs.map(formatPublicBlog),
+        lastDoc: result.nextCursor ? { id: result.nextCursor } : null,
+        hasMore: result.hasMore,
+      };
+    } catch (error) {
+      console.error("Error in public blog API:", error);
+      return {
+        blogs: staticBlogs
+          .map(formatStaticBlog)
+          .filter((blog) => category === "All" || blog.category === category)
+          .slice(0, pageSize),
+        lastDoc: null,
+        hasMore: false,
+      };
+    }
+  }
+
   try {
     let constraints = [];
 
@@ -361,25 +403,15 @@ export const getBlogBySlug = async (slug) => {
   if (!normalizedSlug) return null;
 
   try {
-    // Without the status constraint this public query is denied by Firestore
-    // rules, even if the requested post itself is published.
-    const q = query(
-      blogsRef,
-      where("status", "==", "Published"),
-      where("slug", "==", normalizedSlug),
-      limit(1)
-    );
-    const snap = await getDocs(q);
-
-    if (!snap.empty) return formatBlogDoc(snap.docs[0]);
-
-    const documentId = String(slug).trim();
-    if (documentId && !documentId.includes("/")) {
-      const docSnap = await getDoc(doc(blogsRef, documentId));
-      if (docSnap.exists()) return formatBlogDoc(docSnap);
+    const params = new URLSearchParams({ identifier: normalizedSlug });
+    const response = await fetch(`/api/blogs/public?${params.toString()}`);
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) {
+      throw new Error(result.error || `Failed to load article (${response.status}).`);
     }
+    if (result.blog) return formatPublicBlog(result.blog);
   } catch (err) {
-    console.warn("Unable to load blog from Firestore; checking bundled articles.", err);
+    console.error("Unable to load blog from public API; checking bundled articles.", err);
   }
 
   return staticBlogs

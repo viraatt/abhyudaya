@@ -55,7 +55,7 @@ export async function verifyAdminCommsCaller(req) {
 
   let decoded;
   try {
-    decoded = await auth.verifyIdToken(idToken);
+    decoded = await auth.verifyIdToken(idToken, true);
   } catch (err) {
     return {
       authorized: false,
@@ -125,23 +125,20 @@ export async function loadVerifiedAdminDirectory(db, auth) {
 
   // Cross-check with Firebase Auth so only real Auth-backed accounts appear
   const authRecords = new Map();
-  if (candidateDocs.length > 0) {
-    try {
-      const identifiers = candidateDocs.slice(0, 100).map((c) => ({ uid: c.uid }));
-      const result = await auth.getUsers(identifiers);
-      for (const u of result.users || []) {
-        authRecords.set(u.uid, u);
-      }
-    } catch (err) {
-      console.warn("[admin/team-comms] auth.getUsers lookup warning:", err?.message);
+  for (let offset = 0; offset < candidateDocs.length; offset += 100) {
+    const identifiers = candidateDocs
+      .slice(offset, offset + 100)
+      .map((candidate) => ({ uid: candidate.uid }));
+    const result = await auth.getUsers(identifiers);
+    for (const user of result.users || []) {
+      authRecords.set(user.uid, user);
     }
   }
 
   const admins = [];
   for (const item of candidateDocs) {
     const authUser = authRecords.get(item.uid);
-    // If Firebase Auth lookup succeeded and returned users, skip placeholder docs without an Auth account
-    if (authRecords.size > 0 && !authUser) continue;
+    if (!authUser || authUser.disabled) continue;
 
     const email = authUser?.email || item.data.email || "";
     const name =
@@ -320,7 +317,7 @@ export default async function handler(req, res) {
     req.socket?.remoteAddress ||
     "unknown";
 
-  if (!checkRateLimit(`admin_comms_${ip}`, 180, 60000)) {
+  if (!checkRateLimit(`admin_comms_${ip}`, 180, 60000).allowed) {
     return res.status(429).json({
       success: false,
       error: "Too many requests. Please slow down.",

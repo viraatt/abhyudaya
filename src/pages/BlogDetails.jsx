@@ -2,23 +2,20 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import "./BlogDetails.css";
+import { db } from "../Firebase/firebase";
 
 // ── Heavy Tiptap modules loaded dynamically — only when a blog post with
 //    Tiptap JSON content is actually viewed (saves ~300 kB on initial load).
 // ──────────────────────────────────────────────────────────────────────────
-import { db } from "../Firebase/firebase";
-import { getBlogBySlug } from "../Firebase/blogService";
+import { getBlogBySlug, getBlogsPage } from "../Firebase/blogService";
 import { resolveAuthorName } from "../utils/authorHelper";
 
 import {
   collection,
-  doc,
-  getDoc,
-  getDocs,
   addDoc,
+  onSnapshot,
   query,
   orderBy,
-  where,
   serverTimestamp,
 } from "firebase/firestore";
 
@@ -263,10 +260,9 @@ export default function BlogDetails() {
     let isCurrent = true;
 
     if (!blogIdentifier) {
-      setLoading(false);
-      setBlog(null);
-      setLoadError(null);
-      return;
+      return () => {
+        isCurrent = false;
+      };
     }
 
     const fetchBlog = async () => {
@@ -282,69 +278,13 @@ export default function BlogDetails() {
           return;
         }
 
-        // If this is an alumni contribution, ensure author profile is resolved with real user data
+        // Resolve alumni attribution from the public blog document only.
         if (currentBlog.isAlumniContribution) {
-          let authorUid =
-            currentBlog.authorUid ||
-            currentBlog.authorId ||
-            currentBlog.alumniAuthor?.uid ||
-            currentBlog.createdBy;
-
-          let currentAuthorName = resolveAuthorName(
+          const currentAuthorName = resolveAuthorName(
             currentBlog.alumniAuthor,
             currentBlog.author,
             currentBlog
           );
-
-          // If author name is generic or missing, try resolving from submission doc or users doc
-          if (!currentAuthorName || currentAuthorName === "Abhyudaya Alumni") {
-            try {
-              // 1. If submissionId exists, fetch submission doc to resolve author name or authorUid
-              if (currentBlog.submissionId) {
-                try {
-                  const subSnap = await getDoc(
-                    doc(db, "alumniSubmissions", currentBlog.submissionId)
-                  );
-                  if (subSnap.exists()) {
-                    const subData = subSnap.data();
-                    if (!authorUid) {
-                      authorUid =
-                        subData.authorUid ||
-                        subData.authorId ||
-                        subData.uid ||
-                        subData.userId ||
-                        subData.createdBy ||
-                        subData.author?.uid;
-                    }
-                    const nameFromSub = resolveAuthorName(
-                      subData.author,
-                      subData
-                    );
-                    if (nameFromSub && nameFromSub !== "Abhyudaya Alumni") {
-                      currentAuthorName = nameFromSub;
-                    }
-                  }
-                } catch (subErr) {
-                  console.warn("Could not fetch submission for alumni author:", subErr);
-                }
-              }
-
-              // 2. If authorUid exists, fetch users/{authorUid}
-              if (authorUid) {
-                const userRef = doc(db, "users", authorUid);
-                const userSnap = await getDoc(userRef);
-                if (userSnap.exists()) {
-                  const userData = userSnap.data();
-                  const actualName = resolveAuthorName(userData);
-                  if (actualName && actualName !== "Abhyudaya Alumni") {
-                    currentAuthorName = actualName;
-                  }
-                }
-              }
-            } catch (err) {
-              console.warn("Could not fetch user profile for alumni article author:", err);
-            }
-          }
 
           if (currentAuthorName && currentAuthorName !== "Abhyudaya Alumni") {
             currentBlog.author = currentAuthorName;
@@ -362,20 +302,14 @@ export default function BlogDetails() {
         setBlogDocId(currentBlog.id);
         setBlog(currentBlog);
 
-        // Fetch related blogs — prefer same category, exclude current
+        // Fetch related blogs from the allowlisted public API.
         try {
-          const relatedQuery = currentBlog.category
-            ? query(
-                collection(db, "blogs"),
-                where("status", "==", "Published"),
-                where("category", "==", currentBlog.category)
-              )
-            : query(collection(db, "blogs"), where("status", "==", "Published"));
-
-          const blogsSnapshot = await getDocs(relatedQuery);
-
-          const related = blogsSnapshot.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
+          const { blogs } = await getBlogsPage({
+            pageSize: 20,
+            category: currentBlog.category || "All",
+            onlyPublished: true,
+          });
+          const related = blogs
             .filter((item) => item.id !== currentBlog.id && item.slug !== currentBlog.slug)
             .slice(0, 3);
 
@@ -418,24 +352,20 @@ export default function BlogDetails() {
   // LOAD COMMENTS (uses blogDocId)
   // ==========================
 
-  const fetchComments = async () => {
-    if (!blogDocId) return;
-    try {
-      const commentsRef = collection(db, "blogs", blogDocId, "comments");
-      const q = query(commentsRef, orderBy("createdAt", "desc"));
-      const snapshot = await getDocs(q);
-      const data = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...d.data(),
-      }));
-      setComments(data);
-    } catch (err) {
-      console.warn("Error loading comments:", err);
-    }
-  };
-
   useEffect(() => {
-    fetchComments();
+    if (!blogDocId) return;
+    const commentsRef = collection(db, "blogs", blogDocId, "comments");
+    const commentsQuery = query(commentsRef, orderBy("createdAt", "desc"));
+    return onSnapshot(
+      commentsQuery,
+      (snapshot) => {
+        setComments(snapshot.docs.map((document) => ({
+          id: document.id,
+          ...document.data(),
+        })));
+      },
+      (error) => console.warn("Error loading comments:", error)
+    );
   }, [blogDocId]);
 
   // ==========================
@@ -445,7 +375,6 @@ export default function BlogDetails() {
   useEffect(() => {
     let cancelled = false;
     if (!blog?.content) {
-      setRenderedContent("");
       if (!loading) markPrerenderReady();
       return;
     }
@@ -457,6 +386,8 @@ export default function BlogDetails() {
     });
     return () => { cancelled = true; };
   }, [blog?.content, loading]);
+
+  const displayedContent = blog?.content ? renderedContent : "";
 
   // ==========================
   // COOLDOWN TIMER
@@ -472,7 +403,7 @@ export default function BlogDetails() {
   // LOADING STATE
   // ==========================
 
-  if (loading) {
+  if (loading && blogIdentifier) {
     return (
       <section className="blog-details">
         <div className="blog-details-container">
@@ -703,7 +634,7 @@ export default function BlogDetails() {
           {/* Blog Content */}
           <div
             className="details-content"
-            dangerouslySetInnerHTML={{ __html: sanitizeArticleHtml(renderedContent) }}
+            dangerouslySetInnerHTML={{ __html: sanitizeArticleHtml(displayedContent) }}
           />
 
 
