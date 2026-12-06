@@ -8,7 +8,9 @@ export const AdminCommsContext = createContext({
   conversations: [],
   totalUnreadCount: 0,
   loading: false,
+  syncing: false,
   error: "",
+  presenceError: "",
   nowMs: Date.now(),
   refreshDirectory: async () => {},
 });

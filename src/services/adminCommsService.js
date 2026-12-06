@@ -20,6 +20,14 @@ export const HEARTBEAT_INTERVAL_MS = 25_000;
 export const TEAM_GROUP_ID = "team_general";
 export const MAX_CHAT_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB
 
+export function isCancellationError(err) {
+  return (
+    err?.name === "AbortError" ||
+    err?.code === "cancelled" ||
+    /\babort(?:ed)?\b/i.test(String(err?.message || ""))
+  );
+}
+
 export const ADMIN_COMMS_ROLES = [
   ROLES.SUPER_ADMIN,
   ROLES.EVENT_ADMIN,

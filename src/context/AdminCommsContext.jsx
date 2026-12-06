@@ -13,6 +13,7 @@ import {
   evaluatePresenceStatus,
   getTabSessionId,
   HEARTBEAT_INTERVAL_MS,
+  isCancellationError,
   isCoreAdminRole,
   sendPresenceHeartbeat,
   sendPresenceOfflineKeepalive,
@@ -31,25 +32,38 @@ export function AdminCommsProvider({ children }) {
   const [rawPresence, setRawPresence] = useState([]);
   const [conversations, setConversations] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
+  const [presenceError, setPresenceError] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const sessionIdRef = useRef(getTabSessionId());
   const bootstrappedUidRef = useRef(null);
+  const syncInFlightRef = useRef(false);
 
   const refreshDirectory = useCallback(async () => {
-    if (!isAdminEligible) return;
+    if (!isAdminEligible || syncInFlightRef.current) return false;
+    syncInFlightRef.current = true;
+    setSyncing(true);
     try {
       setError("");
       const data = await bootstrapAdminComms();
       if (Array.isArray(data?.admins)) {
-        setRawPresence((prev) => (prev.length > 0 ? prev : data.admins));
+        setRawPresence(data.admins);
+        bootstrappedUidRef.current = currentUid;
       }
+      return true;
     } catch (err) {
-      console.warn("[AdminComms] bootstrap notice:", err?.message);
-      setError(err?.message || "Failed to sync Admin Team directory.");
+      if (!isCancellationError(err)) {
+        console.error("[AdminComms] directory sync failed:", err);
+        setError(err?.message || "Failed to sync Admin Team directory.");
+      }
+      return false;
+    } finally {
+      syncInFlightRef.current = false;
+      setSyncing(false);
     }
-  }, [isAdminEligible]);
+  }, [isAdminEligible, currentUid]);
 
   // Bootstrap directory & start presence heartbeat ONLY for verified core admins
   useEffect(() => {
@@ -64,19 +78,31 @@ export function AdminCommsProvider({ children }) {
     async function init() {
       setLoading(true);
       if (bootstrappedUidRef.current !== currentUid) {
-        bootstrappedUidRef.current = currentUid;
         await refreshDirectory();
       }
       if (!cancelled) {
-        await sendPresenceHeartbeat(sessionId).catch(() => {});
-        setLoading(false);
+        try {
+          await sendPresenceHeartbeat(sessionId);
+        } catch (err) {
+          if (!isCancellationError(err)) {
+            console.error("[AdminComms] initial presence heartbeat failed:", err);
+            setError((current) => current || "Presence could not be updated. Retry team sync.");
+          }
+        } finally {
+          if (!cancelled) setLoading(false);
+        }
       }
     }
 
     init();
 
     const hbInterval = setInterval(() => {
-      sendPresenceHeartbeat(sessionId).catch(() => {});
+      sendPresenceHeartbeat(sessionId).catch((err) => {
+        if (!isCancellationError(err)) {
+          console.error("[AdminComms] presence heartbeat failed:", err);
+          setError((current) => current || "Presence could not be updated. Retry team sync.");
+        }
+      });
     }, HEARTBEAT_INTERVAL_MS);
 
     const clockInterval = setInterval(() => {
@@ -86,7 +112,12 @@ export function AdminCommsProvider({ children }) {
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === "visible") {
         setNowMs(Date.now());
-        sendPresenceHeartbeat(sessionId).catch(() => {});
+        sendPresenceHeartbeat(sessionId).catch((err) => {
+          if (!isCancellationError(err)) {
+            console.error("[AdminComms] foreground presence heartbeat failed:", err);
+            setError((current) => current || "Presence could not be updated. Retry team sync.");
+          }
+        });
       }
     };
 
@@ -118,15 +149,21 @@ export function AdminCommsProvider({ children }) {
     const unsubPresence = subscribeAdminPresence(
       (docs) => {
         setRawPresence(docs);
+        setPresenceError("");
         setNowMs(Date.now());
         setLoading(false);
       },
       (err) => {
-        console.warn("[AdminComms] presence listener error:", err?.code || err?.message);
+        if (isCancellationError(err)) return;
+        console.error("[AdminComms] presence listener error:", err);
+        const message = err?.code === "permission-denied"
+          ? "Firestore security rules for Admin Team presence are not yet deployed."
+          : "Live admin presence could not be loaded. Check your connection and retry team sync.";
+        setPresenceError(message);
         if (err?.code === "permission-denied") {
-          setError(
-            "Firestore security rules for Admin Team presence are not yet deployed."
-          );
+          setError(message);
+        } else {
+          setError(message);
         }
         setLoading(false);
       }
@@ -138,7 +175,9 @@ export function AdminCommsProvider({ children }) {
         setConversations(list);
       },
       (err) => {
-        console.warn("[AdminComms] conversations listener error:", err?.code || err?.message);
+        if (isCancellationError(err)) return;
+        console.error("[AdminComms] conversations listener error:", err);
+        setError("Live admin conversations could not be loaded. Check your connection and retry team sync.");
       }
     );
 
@@ -204,7 +243,9 @@ export function AdminCommsProvider({ children }) {
       totalUnreadCount,
       teamGroupId: TEAM_GROUP_ID,
       loading: isAdminEligible ? loading : false,
+      syncing: isAdminEligible ? syncing : false,
       error: isAdminEligible ? error : "",
+      presenceError: isAdminEligible ? presenceError : "",
       nowMs,
       refreshDirectory,
     }),
@@ -215,7 +256,9 @@ export function AdminCommsProvider({ children }) {
       safeConversations,
       totalUnreadCount,
       loading,
+      syncing,
       error,
+      presenceError,
       nowMs,
       refreshDirectory,
     ]

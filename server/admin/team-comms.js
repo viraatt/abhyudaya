@@ -324,7 +324,19 @@ export default async function handler(req, res) {
     });
   }
 
-  const authResult = await verifyAdminCommsCaller(req);
+  let authResult;
+  try {
+    authResult = await verifyAdminCommsCaller(req);
+  } catch (err) {
+    // Initialization and profile lookup errors occur before the handler's
+    // action-level try/catch. Log their details server-side without exposing
+    // credentials or internal exception text to the browser.
+    console.error("[admin/team-comms] authentication service error:", err);
+    return res.status(503).json({
+      success: false,
+      error: "Admin Team authentication service is unavailable. Check Firebase Admin configuration and connectivity.",
+    });
+  }
   if (!authResult.authorized) {
     return res.status(authResult.status || 401).json({
       success: false,
@@ -373,7 +385,7 @@ export default async function handler(req, res) {
       console.error("[admin/team-comms] GET bootstrap error:", err);
       return res.status(500).json({
         success: false,
-        error: "Failed to initialize Admin Team directory.",
+        error: "Admin Team sync failed while loading the verified directory or updating presence. Retry, and contact support if it continues.",
       });
     }
   }

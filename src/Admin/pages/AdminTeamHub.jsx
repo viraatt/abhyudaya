@@ -25,6 +25,7 @@ import {
   formatLastSeen,
   formatMessageTime,
   getRoleDisplayName,
+  isCancellationError,
   markConversationRead,
   openDirectConversation,
   sendAdminMessage,
@@ -54,7 +55,9 @@ export default function AdminTeamHub() {
     totalAdmins,
     conversations,
     loading,
+    syncing,
     error,
+    presenceError,
     nowMs,
     refreshDirectory,
   } = useAdminComms();
@@ -149,12 +152,15 @@ export default function AdminTeamHub() {
         }
       },
       (err) => {
-        console.warn("[AdminTeamHub] message subscription error:", err?.message);
+        if (!isCancellationError(err)) {
+          console.error("[AdminTeamHub] message subscription error:", err);
+          toast?.error?.(err?.message || "Could not load conversation messages.");
+        }
         setMessagesLoading(false);
       }
     );
     return () => unsub();
-  }, [selectedChannel.conversationId]);
+  }, [selectedChannel.conversationId, toast]);
 
   // Mark conversation as read whenever active messages update
   useEffect(() => {
@@ -166,7 +172,11 @@ export default function AdminTeamHub() {
       (m) => m.senderUid !== currentUser.uid && !m.readBy?.[currentUser.uid]
     );
     if (unread > 0 || hasUnreadMessages) {
-      markConversationRead(convId).catch(() => {});
+      markConversationRead(convId).catch((err) => {
+        if (!isCancellationError(err)) {
+          console.error("[AdminTeamHub] mark conversation read failed:", err);
+        }
+      });
     }
   }, [selectedChannel.conversationId, conversationById, messages, currentUser?.uid]);
 
@@ -271,12 +281,20 @@ export default function AdminTeamHub() {
     const now = Date.now();
     if (nextVal.trim() && now - lastTypingSentRef.current > 2000) {
       lastTypingSentRef.current = now;
-      setTypingIndicator(convId, true).catch(() => {});
+      setTypingIndicator(convId, true).catch((err) => {
+        if (!isCancellationError(err)) {
+          console.error("[AdminTeamHub] typing indicator update failed:", err);
+        }
+      });
     }
 
     if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
     typingTimerRef.current = setTimeout(() => {
-      setTypingIndicator(convId, false).catch(() => {});
+      setTypingIndicator(convId, false).catch((err) => {
+        if (!isCancellationError(err)) {
+          console.error("[AdminTeamHub] typing indicator clear failed:", err);
+        }
+      });
     }, 2600);
   };
 
@@ -331,6 +349,12 @@ export default function AdminTeamHub() {
 
   const groupConv = conversationById.get(TEAM_GROUP_ID);
   const groupUnread = Number(groupConv?.unreadCounts?.[currentUser?.uid]) || 0;
+  const presenceUnavailable = Boolean(presenceError || (error && admins.length === 0));
+
+  const handleSyncTeam = async () => {
+    const synced = await refreshDirectory();
+    if (synced) toast?.success?.("Admin Team directory synced.");
+  };
 
   return (
     <div className="dashboard-layout">
@@ -349,7 +373,9 @@ export default function AdminTeamHub() {
               <div className="ath-online-pill" role="status">
                 <span className="ath-pulse-dot" aria-hidden="true" />
                 <span>
-                  {onlineCount} of {totalAdmins} online
+                  {presenceUnavailable
+                    ? "Presence unavailable"
+                    : `${onlineCount} of ${totalAdmins} online`}
                 </span>
               </div>
 
@@ -363,11 +389,12 @@ export default function AdminTeamHub() {
               <button
                 type="button"
                 className="ath-refresh-btn"
-                onClick={refreshDirectory}
+                onClick={handleSyncTeam}
+                disabled={syncing}
                 title="Sync administrator directory"
               >
-                <LuRefreshCw aria-hidden="true" />
-                <span>Sync Team</span>
+                <LuRefreshCw className={syncing ? "cw-spin" : ""} aria-hidden="true" />
+                <span>{syncing ? "Syncing…" : "Sync Team"}</span>
               </button>
             </div>
           </div>
@@ -378,7 +405,8 @@ export default function AdminTeamHub() {
               <button
                 type="button"
                 className="ath-refresh-btn"
-                onClick={refreshDirectory}
+                onClick={handleSyncTeam}
+                disabled={syncing}
               >
                 Retry
               </button>
@@ -450,9 +478,7 @@ export default function AdminTeamHub() {
                 <div>
                   <div className="ath-roster-section-title">
                     <span>Registered Admins</span>
-                    <span>
-                      {onlineCount}/{totalAdmins} online
-                    </span>
+                    <span>{presenceUnavailable ? "Presence unavailable" : `${onlineCount}/${totalAdmins} online`}</span>
                   </div>
 
                   {loading && admins.length === 0 ? (
@@ -491,9 +517,9 @@ export default function AdminTeamHub() {
                               )}
                               <span
                                 className={`ath-presence-dot ${
-                                  adminItem.online ? "is-online" : ""
+                                  adminItem.online && !presenceUnavailable ? "is-online" : ""
                                 }`}
-                                title={adminItem.online ? "Online" : "Offline"}
+                                title={presenceUnavailable ? "Live presence unavailable" : adminItem.online ? "Online" : "Offline"}
                               />
                             </div>
 
@@ -511,10 +537,12 @@ export default function AdminTeamHub() {
                               <div className="ath-roster-sub">
                                 <span
                                   className={`ath-status-text ${
-                                    adminItem.online ? "is-online" : ""
+                                    adminItem.online && !presenceUnavailable ? "is-online" : ""
                                   }`}
                                 >
-                                  {dmConv?.lastMessage?.text
+                                  {presenceUnavailable
+                                    ? "Live presence unavailable"
+                                    : dmConv?.lastMessage?.text
                                     ? dmConv.lastMessage.text
                                     : adminItem.online
                                     ? adminItem.activeSessions > 1
@@ -558,7 +586,9 @@ export default function AdminTeamHub() {
                       <div>
                         <h2 className="ath-chat-title">Admin Team Hub</h2>
                         <p className="ath-chat-subtitle">
-                          {totalAdmins} administrators · {onlineCount} currently online
+                          {presenceUnavailable
+                            ? `${totalAdmins} administrators · Live presence unavailable`
+                            : `${totalAdmins} administrators · ${onlineCount} currently online`}
                         </p>
                       </div>
                     </>
@@ -578,7 +608,7 @@ export default function AdminTeamHub() {
                         )}
                         <span
                           className={`ath-presence-dot ${
-                            targetAdmin?.online ? "is-online" : ""
+                              targetAdmin?.online && !presenceUnavailable ? "is-online" : ""
                           }`}
                         />
                       </div>
@@ -593,10 +623,12 @@ export default function AdminTeamHub() {
                         </h2>
                         <p
                           className={`ath-chat-subtitle ${
-                            targetAdmin?.online ? "is-online" : ""
+                            targetAdmin?.online && !presenceUnavailable ? "is-online" : ""
                           }`}
                         >
-                          {targetAdmin?.online
+                          {presenceUnavailable
+                            ? "Live presence unavailable"
+                            : targetAdmin?.online
                             ? "Online now · End-to-end admin access only"
                             : `Offline · Last seen ${formatLastSeen(
                                 targetAdmin?.lastSeenMs,

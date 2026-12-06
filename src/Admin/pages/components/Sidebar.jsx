@@ -309,14 +309,14 @@ export default function Sidebar() {
                 <span className="sidebar-link-text">{item.name}</span>
                 {item.isComms && (
                   <span className="sidebar-comms-badges">
-                    {totalAdmins > 0 && (
+                    {totalAdmins > 0 ? (
                       <span
                         className="sidebar-online-pill"
                         title={`${onlineCount} of ${totalAdmins} admins online`}
                       >
                         {onlineCount}/{totalAdmins}
                       </span>
-                    )}
+                    ) : null}
                     {totalUnreadCount > 0 && (
                       <span
                         className="sidebar-unread-pill"

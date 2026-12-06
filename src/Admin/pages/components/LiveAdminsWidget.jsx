@@ -22,6 +22,7 @@ export default function LiveAdminsWidget() {
     admins,
     onlineCount,
     totalAdmins,
+    presenceError,
     totalUnreadCount,
     loading,
     nowMs,
@@ -36,7 +37,11 @@ export default function LiveAdminsWidget() {
             <span>Admin Team · Live Presence</span>
             <span className="ath-online-pill" style={{ fontSize: "0.74rem", padding: "3px 10px" }}>
               <span className="ath-pulse-dot" aria-hidden="true" />
-              {onlineCount} of {totalAdmins} online
+              {presenceError
+                ? "Live presence unavailable"
+                : totalAdmins > 0
+                ? `${onlineCount} of ${totalAdmins} online`
+                : "Team status unavailable"}
             </span>
           </h3>
           <p>
